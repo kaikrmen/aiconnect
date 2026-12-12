@@ -258,6 +258,19 @@ test('a backslash before punctuation shows the punctuation alone, which opens no
   assert.equal(shown(inlineRuns('C:\\Users and `C:\\*` and a \\ b')), 'C:\\Users and <code>C:\\*</code> and a \\ b');
 });
 
+test('a code span of two backticks or more holds single backticks, and shows none of its marks', () => {
+  assert.deepEqual(inlineRuns('Run `` git log --format=`%h` `` now.'), [
+    { kind: 'text', text: 'Run ' },
+    { kind: 'code', text: 'git log --format=`%h`' },
+    { kind: 'text', text: ' now.' },
+  ]);
+  // One space at each end is dropped, so a span can show a backtick alone. A run that closes nothing stays text.
+  assert.equal(shown(inlineRuns('Wrap it in `` ` `` or ``a`b``, not ```c``')), 'Wrap it in <code>`</code> or '
+    + '<code>a`b</code>, not ```c``');
+  // An escaped backtick right before a span is its text, and the span still opens after it.
+  assert.equal(shown(inlineRuns('\\``a`')), '`<code>a</code>');
+});
+
 test('a mark the stream has not closed yet stays plain text', () => {
   assert.deepEqual(inlineRuns('Try ***Pira'), [{ kind: 'text', text: 'Try ***Pira' }]);
   assert.deepEqual(inlineRuns('Try **Pira'), [{ kind: 'text', text: 'Try **Pira' }]);

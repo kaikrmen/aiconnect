@@ -36,9 +36,9 @@ test('a cell reads inline marks, and a short row is padded and a long one cut to
 test('an escaped pipe and a pipe in a closed code span stay in their cell', () => {
   const block = table('| Option | Values |\n|---|---|\n| a \\| b | `light | dark` |');
   assert.deepEqual(block.rows[0], [text('a | b'), [{ kind: 'code', text: 'light | dark' }]]);
-  // A span of two backticks holds its pipe as well. The inline reading draws single backticks only, so this is
-  // checked on the cells.
+  // A span of two backticks holds its pipe as well, and draws as the code inside it.
   assert.deepEqual(splitRow('| c | ``x | y`` | d |'), ['c', '``x | y``', 'd']);
+  assert.deepEqual(table('| A |\n|---|\n| ``x | y`` |').rows[0], [[{ kind: 'code', text: 'x | y' }]]);
   assert.deepEqual(splitRow('| a \\| b | `x \\| y` |'), ['a | b', '`x | y`']);
   assert.deepEqual(splitRow('a | b'), ['a', 'b']);
   assert.deepEqual(splitRow('|'), []);

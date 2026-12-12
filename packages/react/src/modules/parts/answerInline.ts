@@ -56,7 +56,10 @@ const STRONG_WORDS = String.raw`(?!\*\*)${PLAIN}*(?:(?:${EM_PAIR}|${SPACED_ASTER
 const EM_WORDS = String.raw`(?=\\.|[^*\s\\]|${STRONG_PAIR})${PLAIN}*`
   + String.raw`(?:(?:${STRONG_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*(?<!\s)`;
 const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
-const CODE = /\x60([^\x60\n]+)\x60/y;
+// A code span opens on a run of backticks and closes on the next run of the same length, as in CommonMark, so a
+// span of two holds a single backtick, as in `` git log --format=`%h` ``. It opens on the first backtick of its
+// run, a backtick a backslash escapes aside, so a run that closes nothing is not read again from each backtick.
+const CODE = /(?<!(?<!\\)(?:\\\\)*\x60)(\x60+)(?!\x60)([^\n]*?[^\x60\n])\1(?!\x60)/y;
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
@@ -181,6 +184,12 @@ function imageAt(reading: LineReading, at: number): Mark | null {
   return tail ? { end: close + tail[0].length, run: { kind: 'text', text: reading.text.slice(at + 2, close) } } : null;
 }
 
+// The text of a code span without one space at each end when it has both and is not only spaces, as CommonMark
+// reads it, since a model writes `` `a` `` with spaces so the inner backticks do not touch the span's own.
+function codeText(code: string): string {
+  return code.startsWith(' ') && code.endsWith(' ') && /[^ ]/.test(code) ? code.slice(1, -1) : code;
+}
+
 // Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
 // `inLink`, so bold words inside a link's words hold no link either.
 function delimitedAt({ text, inLink }: LineReading, at: number): Mark | null {
@@ -190,7 +199,7 @@ function delimitedAt({ text, inLink }: LineReading, at: number): Mark | null {
   }
   const code = matchAt(CODE, text, at);
   if (code) {
-    return { end: at + code[0].length, run: { kind: 'code', text: code[1] } };
+    return { end: at + code[0].length, run: { kind: 'code', text: codeText(code[2]) } };
   }
   const em = matchAt(EM, text, at);
   return em ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(em[1], inLink) } } : null;
