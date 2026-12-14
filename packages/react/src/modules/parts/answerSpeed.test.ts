@@ -32,6 +32,18 @@ test('a line of 16,000 characters of marks that never close is read once', () =>
   }
 });
 
+// A code span closes on the next run of backticks of its own length. Searched again from each run that opens one,
+// a line of \`` repeated, where each run follows an escaped backtick, was read to its end from every run: 95 ms
+// for 16,000 characters on a quiet machine and 885 ms under load. Each stretch of a line is now searched once.
+test('a line of 16,000 characters of backtick runs that close nothing is read once', () => {
+  const units = ['\\\x60\x60', '\\\x60\x60a', 'x\\\x60\x60', '\\\x60\x60\x60', '\x60a\x60\x60', '\x60\x60a\x60'];
+  const growing = Array.from({ length: 180 }, (_, length) => `\\${'\x60'.repeat(length + 1)}a`).join('');
+  for (const line of [...units.map((unit) => unit.repeat(Math.ceil(16_000 / unit.length))), growing]) {
+    const time = readTime(line);
+    assert.ok(time < 20, `${JSON.stringify(line.slice(0, 8))}: ${time.toFixed(2)} ms per reading`);
+  }
+});
+
 // Each line is read a bounded number of times, whatever it holds.
 test('lines of 16,000 characters of pipes, backticks and marks are read in a few milliseconds', () => {
   const header = '| a | b |\n|---|---|\n';

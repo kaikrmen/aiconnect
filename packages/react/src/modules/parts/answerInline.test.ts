@@ -269,6 +269,9 @@ test('a code span of two backticks or more holds single backticks, and shows non
     + '<code>a`b</code>, not ```c``');
   // An escaped backtick right before a span is its text, and the span still opens after it.
   assert.equal(shown(inlineRuns('\\``a`')), '`<code>a</code>');
+  // A run that closes nothing leaves the spans of other lengths after it, and a span holds shorter and longer runs.
+  assert.equal(shown(inlineRuns('`a ``b`` c')), '`a <code>b</code> c');
+  assert.equal(shown(inlineRuns('```a``b`c``` ``')), '<code>a``b`c</code> ``');
 });
 
 test('a mark the stream has not closed yet stays plain text', () => {

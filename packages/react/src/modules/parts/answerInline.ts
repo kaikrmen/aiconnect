@@ -56,20 +56,18 @@ const STRONG_WORDS = String.raw`(?!\*\*)${PLAIN}*(?:(?:${EM_PAIR}|${SPACED_ASTER
 const EM_WORDS = String.raw`(?=\\.|[^*\s\\]|${STRONG_PAIR})${PLAIN}*`
   + String.raw`(?:(?:${STRONG_PAIR}|${SPACED_ASTERISK})${PLAIN}*)*(?<!\s)`;
 const STRONG = new RegExp(String.raw`\*\*(${STRONG_WORDS})\*\*`, 'y');
-// A code span opens on a run of backticks and closes on the next run of the same length, as in CommonMark, so a
-// span of two holds a single backtick, as in `` git log --format=`%h` ``. It opens on the first backtick of its
-// run, a backtick a backslash escapes aside, so a run that closes nothing is not read again from each backtick.
-const CODE = /(?<!(?<!\\)(?:\\\\)*\x60)(\x60+)(?!\x60)([^\n]*?[^\x60\n])\1(?!\x60)/y;
 const IMAGE_TAIL = new RegExp(linkTail(IMAGE_SOURCE), 'y');
 const LINK_TAIL = new RegExp(linkTail(`(?:${ANGLED_HREF}|${BARE_HREF})`), 'y');
 const ADDRESS = new RegExp(String.raw`\b((?:https?:\/\/|www\.)${BARE_ADDRESS})`, 'iy');
 const EM = new RegExp(String.raw`\*(${EM_WORDS})\*(?!\*${PLAIN}+\*\*)`, 'y');
-// A backslash before ASCII punctuation, which CommonMark reads as that character alone: an escaped asterisk
-// opens no italics, and an escaped underscore, hash or dollar sign shows without its backslash. A code span
-// keeps its backslashes, since its text is never read for marks.
-const ESCAPE = /\\([!-/:-@[-\x60{-~])/y;
 const LABEL_END = /[\]\n]/g;
-const MARK_STARTS = new Set(['\\', '*', '\x60', '!', '[', 'h', 'H', 'w', 'W', '<']);
+const BACKTICK = 0x60;
+// The characters a mark starts on, by their code: the reading looks each character of a line up here, which a
+// set of one character strings made slower, most of all for the letters outside ASCII.
+const MARK_STARTS = new Uint8Array(128);
+for (const mark of '\\*\x60![hHwW<') {
+  MARK_STARTS[mark.charCodeAt(0)] = 1;
+}
 const WEB_OR_MAIL = /^(https?:\/\/|mailto:)/i;
 const SCHEME = /^https?:\/\//i;
 const LABEL_LENGTH = 40;
@@ -129,6 +127,20 @@ interface LineReading {
   labelEnd: number;
   linkTails: Map<number, RegExpExecArray | null>;
   imageTails: Map<number, RegExpExecArray | null>;
+  code?: CodeSearch;
+}
+
+// What the code spans of a line learnt of its backtick runs, so each stretch of the line is searched once. A span
+// closes on its first run of the same length, so a search that finds it ends where the span ends and the line
+// is read on from there. A search keeps the start of the last run of each length it passed, and one that finds
+// nothing has passed every run up to the line break: after it, a run closes nothing when no run of its length
+// starts after it, and `searchedTo` marks that line break. `literalUntil` ends the run that closed nothing, whose
+// backticks all stay text, so its next backtick opens nothing.
+interface CodeSearch {
+  lineEnd: number;
+  searchedTo: number;
+  lastRuns: Map<number, number>;
+  literalUntil: number;
 }
 
 interface Mark {
@@ -184,6 +196,83 @@ function imageAt(reading: LineReading, at: number): Mark | null {
   return tail ? { end: close + tail[0].length, run: { kind: 'text', text: reading.text.slice(at + 2, close) } } : null;
 }
 
+// Whether a mark may start on the character at `at`.
+function startsMark(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  return code < MARK_STARTS.length && MARK_STARTS[code] === 1;
+}
+
+// A backslash before ASCII punctuation, which CommonMark reads as that character alone: an escaped asterisk
+// opens no italics, and an escaped underscore, hash or dollar sign shows without its backslash. A code span
+// keeps its backslashes, since its text is never read for marks. The character is checked by its code, as a
+// line of escaped backticks holds one escape every few characters.
+function escapedAt(text: string, at: number): Mark | null {
+  const code = text.charCodeAt(at + 1);
+  const punctuation = (code >= 0x21 && code <= 0x2f) || (code >= 0x3a && code <= 0x40) || (code >= 0x5b && code <= 0x60)
+    || (code >= 0x7b && code <= 0x7e);
+  return punctuation ? { end: at + 2, run: { kind: 'text', text: text[at + 1] } } : null;
+}
+
+// The end of the run of backticks at `at`.
+function runEnd(text: string, at: number): number {
+  let end = at;
+  while (text.charCodeAt(end) === BACKTICK) {
+    end += 1;
+  }
+  return end;
+}
+
+// The start of the first run of `length` backticks from `from` before the line break, or -1. Past the line break a
+// failed search reached, the runs are searched and kept again. Before it, a length whose last run starts before
+// `from` is answered without a search, and any other finds its run.
+function closingRun(text: string, search: CodeSearch, from: number, length: number): number {
+  const searched = from < search.searchedTo;
+  if (searched && (search.lastRuns.get(length) ?? -1) < from) {
+    return -1;
+  }
+  if (search.lineEnd < from) {
+    const lineBreak = text.indexOf('\n', from);
+    search.lineEnd = lineBreak === -1 ? text.length : lineBreak;
+  }
+  // The line is read a character at a time, `start` holding where the run being read began.
+  let start = -1;
+  for (let at = from; at <= search.lineEnd; at += 1) {
+    if (at < search.lineEnd && text.charCodeAt(at) === BACKTICK) {
+      start = start === -1 ? at : start;
+    } else if (start !== -1) {
+      if (at - start === length) {
+        return start;
+      }
+      if (!searched) {
+        search.lastRuns.set(at - start, start);
+      }
+      start = -1;
+    }
+  }
+  search.searchedTo = search.lineEnd;
+  return -1;
+}
+
+// A code span from the run of backticks at `at`, which closes on the next run of the same length, as in CommonMark,
+// so a span of two holds a single backtick, as in `` git log --format=`%h` ``. A run that closes nothing stays text.
+// A backslash escapes no backtick inside a span, so a closing run is every backtick in a row, while a backtick a
+// backslash escapes before the opening run is not part of it.
+function codeAt(reading: LineReading, at: number): Mark | null {
+  const { text } = reading;
+  reading.code ??= { lineEnd: -1, searchedTo: -1, lastRuns: new Map(), literalUntil: 0 };
+  const search = reading.code;
+  if (at < search.literalUntil) {
+    return null;
+  }
+  const end = runEnd(text, at);
+  const close = closingRun(text, search, end, end - at);
+  if (close === -1) {
+    search.literalUntil = end;
+    return null;
+  }
+  return { end: close + end - at, run: { kind: 'code', text: codeText(text.slice(end, close)) } };
+}
+
 // The text of a code span without one space at each end when it has both and is not only spaces, as CommonMark
 // reads it, since a model writes `` `a` `` with spaces so the inner backticks do not touch the span's own.
 function codeText(code: string): string {
@@ -192,14 +281,14 @@ function codeText(code: string): string {
 
 // Bold, code or italic from the `*` or backtick at `at`. Bold and italic words are read with the line's
 // `inLink`, so bold words inside a link's words hold no link either.
-function delimitedAt({ text, inLink }: LineReading, at: number): Mark | null {
+function delimitedAt(reading: LineReading, at: number): Mark | null {
+  const { text, inLink } = reading;
+  if (text[at] === '\x60') {
+    return codeAt(reading, at);
+  }
   const strong = matchAt(STRONG, text, at);
   if (strong) {
     return { end: at + strong[0].length, run: { kind: 'strong', runs: readRuns(strong[1], inLink) } };
-  }
-  const code = matchAt(CODE, text, at);
-  if (code) {
-    return { end: at + code[0].length, run: { kind: 'code', text: codeText(code[2]) } };
   }
   const em = matchAt(EM, text, at);
   return em ? { end: at + em[0].length, run: { kind: 'em', runs: readRuns(em[1], inLink) } } : null;
@@ -218,8 +307,7 @@ function angledAt({ text, inLink }: LineReading, at: number): Mark | null {
 function markAt(reading: LineReading, at: number): Mark | null {
   const { text, inLink } = reading;
   if (text[at] === '\\') {
-    const escaped = matchAt(ESCAPE, text, at);
-    return escaped ? { end: at + 2, run: { kind: 'text', text: escaped[1] } } : null;
+    return escapedAt(text, at);
   }
   if (text[at] === '!') {
     return imageAt(reading, at);
@@ -245,7 +333,7 @@ function readRuns(text: string, inLink: boolean): InlineRun[] {
   const runs: InlineRun[] = [];
   let cursor = 0;
   for (let at = 0; at < text.length; at += 1) {
-    const mark = MARK_STARTS.has(text[at]) ? markAt(reading, at) : null;
+    const mark = startsMark(text, at) ? markAt(reading, at) : null;
     if (!mark) {
       continue;
     }
