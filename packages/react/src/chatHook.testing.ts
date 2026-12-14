@@ -1,6 +1,7 @@
-// The stand-ins of React's state and of `useAiConnect` that `useAiChat.ts` and `useKeptConversation.ts` run on in
-// the tests of the hook, with the sessions and the connected page the tests share. A test module, left out of the
-// build: it loads the hook once its stand-ins are in place, so a test imports the hook from here.
+// The stand-ins of React's state and of `useAiConnect` that `useAiChat.ts`, `useKeptConversation.ts` and
+// `cosignWatch.ts` run on in the tests of the hook, with the sessions and the connected page the tests share. A test
+// module, left out of the build: it loads the hook once its stand-ins are in place, so a test imports the hook from
+// here.
 
 import { registerHooks } from 'node:module';
 import type { AiConnect, ChatRequest, ChatResponse, ConnectionState, ProviderSession } from '@tensorpass/aiconnect';
@@ -52,7 +53,8 @@ const providerStandIn = 'export function useAiConnect() { return globalThis.aiCh
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (context.parentURL?.endsWith('/useAiChat.ts') || context.parentURL?.endsWith('/useKeptConversation.ts')) {
+    const parent = context.parentURL ?? '';
+    if (['/useAiChat.ts', '/useKeptConversation.ts', '/cosignWatch.ts'].some((name) => parent.endsWith(name))) {
       if (specifier === 'react') {
         return { url: `data:text/javascript,${encodeURIComponent(reactStandIn)}`, shortCircuit: true };
       }

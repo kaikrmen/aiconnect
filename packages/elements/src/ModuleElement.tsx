@@ -1,8 +1,9 @@
 // The base of the AI Connect elements: an open shadow root holding the modules' stylesheet and a
 // React root, drawn again whenever an observed attribute or the `tools` property changes. The shadow
 // root keeps the page's own element styles out of the module, while the page's --aic-* tokens reach
-// in by inheritance. The `approval` property takes a whole approval policy, with rules whose `when` is a function,
-// and wins over the `approval` attribute, which takes a mode alone. A child the page gives `slot="footer"` is drawn
+// in by inheritance. The `approval` property takes a whole approval policy, with rules whose `when` is a function and
+// the site's `verifyAction` and `requestCosign` for its `verify` and `cosign` rules, and wins over the `approval`
+// attribute, which takes a mode alone. A child the page gives `slot="footer"` is drawn
 // at the module's foot, under the question box, with the page's own styles, before the TensorPass credit the
 // `credit` attribute draws.
 // Every element of the page shares one connection to the visitor's AI.

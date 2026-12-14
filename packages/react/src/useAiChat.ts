@@ -6,7 +6,8 @@
 // `linkAllowed` tells the interface which links of an answer it may draw. A question may carry the files
 // the visitor attached, which reach the model as the account that answers reads them, and the images the site's
 // tools return reach a model that reads them unless the site sets `toolImages: false`. With `approval`, a call shows
-// its card in the turn's tool activity, which the site answers with `decide` (chatApproval.ts). The conversation is
+// its card in the turn's tool activity, which the site answers with `decide` (chatApproval.ts), and a call handed to a
+// second person keeps its card until that person decides (cosignWatch.ts). The conversation is
 // kept for the rest of the tab's visit, so the next page of the site takes it back (savedConversation.ts). The kinds
 // of call the visitor approved and the classifier's blocks are kept until `reset` or the next page.
 
@@ -21,6 +22,7 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import { useAiConnect } from './AiConnectProvider.tsx';
 import type { ToolApproval } from './chatApproval.ts';
 import { allowCall, sendQuestion } from './chatRun.ts';
+import { useCosignWatch } from './cosignWatch.ts';
 import type { AnswerFailure, ChatApproval, SendContext } from './chatRun.ts';
 import { useConversationKey, useKeptConversation } from './useKeptConversation.ts';
 
@@ -39,6 +41,8 @@ export interface ToolActivity {
   decide?: (answer: ApprovalAnswer) => void;
   // Runs a blocked call once, the visitor having allowed it anyway. It is offered on the last turn alone.
   allowAnyway?: () => void;
+  // Withdraws the request of a call that waits for a second person, while the chat follows it (cosignWatch.ts).
+  withdraw?: () => void;
 }
 
 // A question as the visitor sends it: the text they typed or dictated and the files they attached.
@@ -157,6 +161,7 @@ export function useChatKeptUnder(options: UseAiChatOptions, key: string | null) 
   const { restored, forget } = useKeptConversation({ key, client, system, guards, transcript: transcriptRef,
     activeGuard: activeGuardRef, setGuard, setTurns, running: { turns, busy } });
   const contextOf = useRunContext(options, chat, left);
+  useCosignWatch(turns, setTurns, options.approval);
 
   // The session is read from the client when the question is sent, so a question kept while the
   // wallet connected the site goes out as soon as the client is connected.

@@ -68,7 +68,7 @@ The model reads only names, descriptions and input schemas. Everything it needs 
 
 ## 5. Annotate what each tool does
 
-Give every tool the MCP annotations of what it does. A chat with tool approval reads them: a tool annotated `readOnlyHint: true` runs with no card and no classifier, and every other tool counts as one that changes data. Set `readOnlyHint: true` on searches, lists and lookups; `destructiveHint: true` on a tool that deletes or overwrites; `idempotentHint: true` when a second identical call changes nothing more; `openWorldHint: true` when the tool reaches outside the site, such as an email or a payment provider. Give each tool a `title`, which the approval card shows.
+Give every tool the MCP annotations of what it does. A chat with tool approval reads them: a tool annotated `readOnlyHint: true` runs with no card and no classifier unless the model judges that a call changes data, and every other tool counts as one that changes data. Never put `readOnlyHint: true` on a tool that writes: the model reads the label as a claim and sends such a call to the card, and the label then only hides what the tool does. Set `readOnlyHint: true` on searches, lists and lookups; `destructiveHint: true` on a tool that deletes or overwrites; `idempotentHint: true` when a second identical call changes nothing more; `openWorldHint: true` when the tool reaches outside the site, such as an email or a payment provider. Give each tool a `title`, which the approval card shows.
 
 ```ts
 server.registerTool('search_events', {
@@ -86,12 +86,25 @@ server.registerTool('book_tickets', {
 }, bookTickets);
 ```
 
-Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. The kinds of action the SDK advises confirming are in `CONFIRMED_ACTIONS` of `@tensorpass/aiconnect/approval`: spending money or creating a charge, a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. Annotations are the server's own word and the page reads them as given, so the server still checks the visitor's rights on every call.
+Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. A rule with `effect: 'verify'` asks the visitor's second factor first, and `effect: 'cosign'` hands the call to a second person the site names; the tool's handler then reads the one time approval token in the call's `_meta` and checks it before it writes:
+
+```ts
+import { APPROVAL_TOKEN_META, verifyApprovalToken } from '@tensorpass/aiconnect/approval-token';
+
+server.registerTool('issue_refund', { description: 'Refund an order', inputSchema }, async (args, extra) => {
+  const token = extra._meta?.[APPROVAL_TOKEN_META];
+  await verifyApprovalToken(String(token ?? ''), { toolName: 'issue_refund', arguments: args, visitorId: session.id },
+    { key: APPROVAL_KEY, store });
+  return refund(args);
+});
+```
+
+`verifyApprovalToken` throws an `ApprovalTokenError` for a missing, forged, expired or spent token, or one for other arguments or another visitor, so the write never runs without the check the rule asked for. The kinds of action the SDK advises confirming are in `CONFIRMED_ACTIONS` of `@tensorpass/aiconnect/approval`: spending money or creating a charge, a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. Annotations are the server's own word and the page reads them as given, so the server still checks the visitor's rights on every call.
 
 ## How the SDK reads tools
 
 - `listTools()` keeps each tool's `title` and its four annotation hints. The model receives only the name, the description and the input schema.
-- `new McpToolSource(url, clientName)`: a relative `url` resolves against the page, so build it in the browser (on the first call, in a component that also renders on the server). It connects over Streamable HTTP on first use and reuses the connection.
+- `new McpToolSource(url, clientName)`: a relative `url` resolves against the page where the source is built. A source built during a server render keeps a relative `url` as given and fails only if it is used there, so a component that also renders on the server can build its source at module level. It connects over Streamable HTTP on first use and reuses the connection.
 - `listTools()` reads the tool list at each question, on the connection the source keeps, so a visitor who signs in gets the tools of their account. Create the source once per page. Stop cancels a reading still running.
 - A server that sets a cache lifetime on `tools/list` (`cacheHints` of the 2026-07-28 revision) has its list reused until that lifetime ends. A page that signs the visitor in or out without loading a new page calls `authorizationChanged()` on its source then, and the next question reads the list of the new login. A module given `mcp` builds its own source, so such a page passes its source as `tools`.
 - `callTool` returns a result of text blocks as their text, joined with line breaks. A result with any other block (an image, a sound, a resource link, an embedded resource) or with `structuredContent` that no text block holds reaches the model as one JSON document: `{"content": [...], "structuredContent": ...}`, where a text block in JSON gives its value, a resource link gives its `name`, `title`, `uri`, `description` and `mimeType`, an embedded resource gives its `uri`, `mimeType` and `text`, and an image, a sound or a binary resource gives its `mimeType` and `size` in bytes without its data, which the model does not receive. `structuredContent` alone reaches the model as its JSON. Return data as text, usually JSON, or as `structuredContent`.

@@ -1,0 +1,210 @@
+// The second factor and the second person in the conversation loop (approval/secondFactor.ts): a verified call runs
+// with the token the site's server issued, a wrong code, a closed passkey prompt, a declined card and a card left
+// past its delay run nothing and the model reads that the visitor declined, Auto and Trust never skip either check, a
+// call handed to a second person tells the model whom it waits for, and a rule asking for both hands the visitor's
+// token to the second person.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ConversationApproval } from './approval/approvalGate.ts';
+import { DECLINED, expired } from './approval/approvalGate.ts';
+import { createApprovalMemory } from './approval/approvalMemory.ts';
+import type { ApprovalAnswer, ApprovalPolicy, ApprovalRequest, ApprovalUpdate } from './approval/approvalPolicy.ts';
+import { approvalPolicyOf } from './approval/approvalPolicy.ts';
+import { UNSENT_COSIGN, waitingForApproval } from './approval/secondFactor.ts';
+import type { CosignRequest, VerifyRequest } from './approval/secondFactor.ts';
+import { runConversation } from './toolLoop.ts';
+import type { ChatMessage, ChatRequest, ProviderSession, ToolCall, ToolCallOptions, ToolSource } from './types.ts';
+
+function playedSession(replies: ChatMessage[]) {
+  const requests: ChatRequest[] = [];
+  const session: ProviderSession = {
+    providerId: 'test', model: 'test',
+    chat: async (request) => {
+      requests.push(request);
+      const message = replies.shift() as ChatMessage & { role: 'assistant' };
+      return { message, finishReason: message.toolCalls?.length ? 'toolCalls' : 'stop', model: 'm' };
+    },
+  };
+  return { session, requests };
+}
+
+// The shop's refund, which a `verify` rule holds back, and the deletion, which a `cosign` rule holds back. Each run
+// keeps the options it received, the approval token among them.
+function shop() {
+  const ran: { name: string; options?: ToolCallOptions }[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [
+      { name: 'refund_order', title: 'Refund an order', description: 'Refund', inputSchema: {} },
+      { name: 'delete_order', title: 'Delete an order', description: 'Delete', inputSchema: {} },
+    ],
+    callTool: async (name, _args, options) => {
+      ran.push({ name, options });
+      return `${name} done`;
+    },
+  };
+  return { tools, ran };
+}
+
+const REFUND: ToolCall = { id: 'r1', name: 'refund_order', arguments: { order: 7 } };
+const DELETE: ToolCall = { id: 'd1', name: 'delete_order', arguments: { order: 7 } };
+const calling = (call: ToolCall): ChatMessage => ({ role: 'assistant', content: '', toolCalls: [call] });
+const says = (content: string): ChatMessage => ({ role: 'assistant', content });
+const QUESTION: ChatMessage[] = [{ role: 'system', content: 'You run a shop.' }, { role: 'user', content: 'Do it' }];
+
+// An approval whose cards take the next of `answers`, noting the cards and the updates.
+function answering(policy: ApprovalPolicy, answers: (ApprovalAnswer | 'never')[]) {
+  const cards: ApprovalRequest[] = [];
+  const updates: ApprovalUpdate[] = [];
+  const approval: ConversationApproval = {
+    policy: approvalPolicyOf(policy),
+    memory: createApprovalMemory(),
+    ask: (request) => {
+      cards.push(request);
+      const answer = answers.shift() ?? 'never';
+      return answer === 'never' ? new Promise(() => undefined) : Promise.resolve(answer);
+    },
+    onUpdate: (_call, update) => updates.push(update),
+  };
+  return { approval, cards, updates };
+}
+
+// A site whose server accepts the code 123456 and a passkey, and issues a token for each call it checked.
+function factorSite(factor: 'passkey' | 'code') {
+  const checked: VerifyRequest[] = [];
+  const verifyAction = async (request: VerifyRequest) => {
+    checked.push(request);
+    if (factor === 'code' && request.code !== '123456') {
+      throw new Error('That code is not right');
+    }
+    return `token-for-${request.call.id}`;
+  };
+  return { checked, policy: { factor, verifyAction } };
+}
+
+test('a verified call runs once with the token the site\'s server issued, in Ask, Auto and Trust', async () => {
+  for (const mode of ['ask', 'auto', 'trust'] as const) {
+    const { tools, ran } = shop();
+    const site = factorSite('code');
+    const { session, requests } = playedSession([calling(REFUND), says('Refunded.')]);
+    const { approval, cards, updates } = answering(
+      { mode, rules: [{ tool: 'refund_order', effect: 'verify' }], ...site.policy }, [{ code: '123456' }],
+    );
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(cards.length, 1, mode);
+    assert.equal(cards[0].step, 'verify');
+    assert.equal(cards[0].factor, 'code');
+    assert.equal(site.checked[0].code, '123456');
+    const runs = ran.map(({ name, options }) => [name, options?.approvalToken]);
+    assert.deepEqual(runs, [['refund_order', 'token-for-r1']]);
+    assert.deepEqual(updates.map((update) => update.status), ['approved']);
+    assert.equal(requests[1].messages.at(-1)?.content, 'refund_order done');
+  }
+});
+
+test('a wrong code, a closed passkey prompt, a declined card and a card past its delay run nothing', async () => {
+  const cases: { factor: 'passkey' | 'code'; answer: ApprovalAnswer | 'never'; refusal: string }[] = [
+    { factor: 'code', answer: { code: '000000' }, refusal: DECLINED },
+    { factor: 'passkey', answer: 'verify', refusal: DECLINED },
+    { factor: 'code', answer: 'decline', refusal: DECLINED },
+    { factor: 'code', answer: 'never', refusal: expired(20) },
+  ];
+  for (const { factor, answer, refusal } of cases) {
+    const { tools, ran } = shop();
+    const site = factorSite(factor);
+    const closedPrompt = async () => {
+      throw new DOMException('The operation either timed out or was not allowed.', 'NotAllowedError');
+    };
+    const verifyAction = factor === 'passkey' ? closedPrompt : site.policy.verifyAction;
+    const { session, requests } = playedSession([calling(REFUND), says('Not refunded.')]);
+    const { approval, updates } = answering({
+      mode: 'trust', timeoutMs: 20, rules: [{ tool: 'refund_order', effect: 'verify' }], factor, verifyAction,
+    }, [answer]);
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(ran.length, 0);
+    assert.equal(requests[1].messages.at(-1)?.content, refusal);
+    assert.equal(updates.at(-1)?.status, answer === 'never' ? 'expired' : 'declined');
+  }
+});
+
+test('a call handed to a second person tells the model whom it waits for, and runs nothing in the page', async () => {
+  for (const mode of ['ask', 'auto', 'trust'] as const) {
+    const { tools, ran } = shop();
+    const asked: CosignRequest[] = [];
+    const requestCosign = async (request: CosignRequest) => {
+      asked.push(request);
+      return { id: 'c1', approver: 'Dana, the store manager' };
+    };
+    const { session, requests } = playedSession([calling(DELETE), says('It waits for Dana.')]);
+    const before = Date.now();
+    const { approval, cards, updates } = answering(
+      { mode, rules: [{ tool: 'delete_order', effect: 'cosign' }], requestCosign, cosignTimeoutMs: 60_000 }, [],
+    );
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(ran.length, 0);
+    assert.equal(cards.length, 0);
+    assert.equal(asked[0].call.id, 'd1');
+    assert.ok(asked[0].expiresAt >= before + 60_000 && asked[0].expiresAt <= Date.now() + 60_000);
+    assert.equal(updates[0].status, 'cosigning');
+    const ticket = { id: 'c1', approver: 'Dana, the store manager', expiresAt: asked[0].expiresAt };
+    assert.deepEqual(updates[0].ticket, ticket);
+    assert.equal(requests[1].messages.at(-1)?.content, waitingForApproval('Dana, the store manager'));
+  }
+});
+
+test('a request the site cannot send runs nothing, and a cosign waits 24 hours when the site sets no delay',
+  async () => {
+    const { tools, ran } = shop();
+    const failing = async () => {
+      throw new Error('The approval service is down');
+    };
+    const { session, requests } = playedSession([calling(DELETE), says('Not sent.')]);
+    const { approval, updates } = answering(
+      { mode: 'trust', rules: [{ tool: 'delete_order', effect: 'cosign' }], requestCosign: failing }, [],
+    );
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(ran.length, 0);
+    assert.deepEqual(updates, []);
+    assert.equal(requests[1].messages.at(-1)?.content, UNSENT_COSIGN);
+
+    let expiresAt = 0;
+    const kept = answering({ mode: 'trust', rules: [{ tool: 'delete_order', effect: 'cosign' }],
+      requestCosign: async (request) => {
+        expiresAt = request.expiresAt;
+        return { id: 'c2', approver: 'Dana' };
+      } }, []);
+    const before = Date.now();
+    await runConversation({ session: playedSession([calling(DELETE), says('Waits.')]).session, tools,
+      messages: QUESTION, approval: kept.approval });
+    assert.ok(expiresAt - before >= 24 * 60 * 60_000 && expiresAt - Date.now() <= 24 * 60 * 60_000);
+  });
+
+test('a rule asking for both takes the factor first, then hands the visitor\'s token to the second person',
+  async () => {
+    const { tools, ran } = shop();
+    const site = factorSite('passkey');
+    const asked: CosignRequest[] = [];
+    const requestCosign = async (request: CosignRequest) => {
+      asked.push(request);
+      return { id: 'c3', approver: 'Dana' };
+    };
+    const { session, requests } = playedSession([calling(DELETE), says('Waits for Dana.')]);
+    const { approval, cards, updates } = answering({
+      mode: 'trust', rules: [{ tool: 'delete_order', effect: ['cosign', 'verify'] }], ...site.policy, requestCosign,
+    }, ['verify']);
+    await runConversation({ session, tools, messages: QUESTION, approval });
+    assert.equal(ran.length, 0);
+    assert.equal(cards[0].factor, 'passkey');
+    assert.equal(asked[0].approvalToken, 'token-for-d1');
+    assert.deepEqual(updates.map((update) => update.status), ['approved', 'cosigning']);
+    assert.equal(requests[1].messages.at(-1)?.content, waitingForApproval('Dana'));
+  });
+
+test('a policy refuses verifyAction without its factor, and a cosign delay that is not a finite delay above 0', () => {
+  const verifyAction = async () => 'token';
+  assert.throws(() => approvalPolicyOf({ verifyAction }), TypeError);
+  for (const cosignTimeoutMs of [0, -1, Number.NaN, Infinity]) {
+    assert.throws(() => approvalPolicyOf({ cosignTimeoutMs }), RangeError);
+  }
+  assert.doesNotThrow(() => approvalPolicyOf({ factor: 'code', verifyAction, cosignTimeoutMs: 60_000 }));
+});

@@ -1,7 +1,8 @@
 // The approval card in a turn, drawn with the conversation parts in each built in language: a card that waits with
 // its three buttons, one a site's rule asks for with two, the site's own details, a card the answer's Stop left open,
 // a blocked call with its reason and "Allow anyway" once the answer ended, a declined call and an expired one, a call
-// approved on its line, and the words of the card in the five languages.
+// approved on its line, the factor's step with a passkey or a code, a call that waits for a second person and its
+// outcome, and the words of the card in the five languages.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -64,6 +65,13 @@ test('a card a site\'s rule asks for offers no "always approve", and a site draw
   assert.ok(!html.includes('<dl'));
 });
 
+test('a card for a call the model says changes data says its tool is labelled read only, with no "always approve"',
+  () => {
+    const html = drawn({ approval: { status: 'pending', offersKind: false, readOnlyClaim: true }, decide });
+    assert.match(html, /This tool says it only reads, but this call would change data\./);
+    assert.deepEqual(buttons(html), ['Approve', 'Decline']);
+  });
+
 test('a card shown after Auto switched to Ask says why', () => {
   const html = drawn({ approval: { status: 'pending', offersKind: true, fellBack: true }, decide });
   assert.match(html, /Too many actions were blocked\. This chat now asks you before each action\./);
@@ -106,6 +114,35 @@ test('a tool the site hides and names nowhere shows its card under a generic nam
   }));
   assert.match(html, /<span class="aic-approval-action">This action<\/span>/);
   assert.ok(!html.includes('internal_refund'));
+});
+
+test('a card at the factor\'s step offers the passkey or a code field in place of Approve, then says it checks', () => {
+  const passkey = drawn({ approval: { status: 'pending', step: 'verify', factor: 'passkey' }, decide });
+  assert.match(passkey, /Confirm this action with your second factor <span class="aic-approval-action">/);
+  assert.deepEqual(buttons(passkey), ['Confirm with a passkey', 'Decline']);
+  const code = drawn({ approval: { status: 'pending', step: 'verify', factor: 'code' }, decide });
+  assert.deepEqual(buttons(code), ['Confirm', 'Decline']);
+  assert.match(code, /<input[^>]*autoComplete="one-time-code"|<input[^>]*autocomplete="one-time-code"/);
+  assert.match(code, /<input[^>]*dir="ltr"/);
+  const checking = drawn({ approval: { status: 'pending', step: 'verify', factor: 'code', checking: true } });
+  assert.deepEqual(buttons(checking), []);
+  assert.match(checking, /role="status">Checking</);
+  const wrong = drawn({ approval: { status: 'declined', step: 'verify', reason: 'That code is not right.' } });
+  assert.match(wrong, /Declined<\/span><\/p><p class="aic-approval-note">That code is not right\.<\/p>/);
+});
+
+test('a call handed to a second person names who was asked with Withdraw, then shows the outcome', () => {
+  const ticket = { id: 'c1', approver: 'Dana', expiresAt: 1 };
+  const waiting = drawn({ approval: { status: 'cosigning', ticket }, withdraw: decide });
+  assert.match(waiting, /Waiting for approval by Dana/);
+  assert.deepEqual(buttons(waiting), ['Withdraw the request']);
+  assert.match(drawn({ approval: { status: 'cosigning', ticket } }, { locale: 'he' }), /ממתין לאישור של Dana/);
+  const approved = drawn({ approval: { status: 'cosigned', ticket, result: 'Order 7 was deleted.' } });
+  assert.match(approved, /Approved by Dana<\/p><p class="aic-approval-reason">Order 7 was deleted\.<\/p>/);
+  assert.deepEqual(buttons(approved), []);
+  assert.match(drawn({ approval: { status: 'refused', ticket } }), /Refused by Dana/);
+  assert.match(drawn({ approval: { status: 'withdrawn', ticket } }), /Request withdrawn/);
+  assert.match(drawn({ approval: { status: 'expired', ticket } }), /Not answered in time/);
 });
 
 test('every language gives every word of the card, with no dash between words', () => {

@@ -43,6 +43,17 @@
   outline-offset: 2px;
 }
 
+.playground-secret {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.playground-secret code {
+  margin-inline-start: 6px;
+  font-family: var(--aic-mono);
+  letter-spacing: 0.06em;
+}
+
 .playground-link {
   margin-inline-start: auto;
   color: #ffffff;

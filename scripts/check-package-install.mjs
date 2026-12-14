@@ -33,7 +33,7 @@ try {
     await import('@tensorpass/aiconnect/callback');
     const { issueApprovalToken, verifyApprovalToken, MemoryApprovalTokenStore } =
       await import('@tensorpass/aiconnect/approval-token');
-    const approvalKey = 'smoke-test-key';
+    const approvalKey = 'smoke test key of thirty two bytes';
     const approvalCall = { toolName: 'smoke', arguments: { a: 1 }, visitorId: 'visitor' };
     const approvalToken = issueApprovalToken({ ...approvalCall, expiresAt: Date.now() + 60_000 }, approvalKey);
     const approved = await verifyApprovalToken(approvalToken, approvalCall, {

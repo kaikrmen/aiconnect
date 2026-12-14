@@ -1,7 +1,8 @@
 // What the modules playground shows, kept in the page's address so a link opens the same view:
 // `?module=` picks the form, `lang=` the language, `theme=` light or dark, `approval=` the mode of tool approval for
-// the shop's order tool (Ask unless it says otherwise), and `attachments` turns on the files and the voice of a
-// question.
+// the shop's order tool (Ask unless it says otherwise), `attachments` turns on the files and the voice of a
+// question, `factor=` adds the shop's refund behind a passkey or an authenticator code and its deletion behind the
+// store manager, and `cosign=` sets how many seconds a request waits for the manager, 24 hours when left out.
 
 import type { ApprovalMode, Locale } from '@tensorpass/aiconnect-react';
 
@@ -32,7 +33,14 @@ export const APPROVAL_MODES: { id: ApprovalMode; label: string }[] = [
   { id: 'trust', label: 'Trust' },
 ];
 
+export const SECOND_FACTORS = [
+  { id: 'none', label: 'None' },
+  { id: 'passkey', label: 'Passkey' },
+  { id: 'code', label: 'Code' },
+] as const;
+
 export type Form = (typeof FORMS)[number]['id'];
+export type SecondFactor = (typeof SECOND_FACTORS)[number]['id'];
 export type Theme = (typeof THEMES)[number]['id'];
 
 export interface PlaygroundSettings {
@@ -41,6 +49,9 @@ export interface PlaygroundSettings {
   theme: Theme;
   approval: ApprovalMode;
   attachments: boolean;
+  factor: SecondFactor;
+  // How long a request waits for the store manager, in seconds.
+  cosignSeconds?: number;
 }
 
 function pick<T extends string>(value: string | null, choices: readonly { id: T }[]): T {
@@ -59,11 +70,15 @@ export function readSettings(search: string): PlaygroundSettings {
     theme: pick(params.get('theme'), THEMES),
     approval: pick(params.get('approval'), APPROVAL_MODES),
     attachments: params.has('attachments'),
+    factor: pick(params.get('factor'), SECOND_FACTORS),
+    ...(Number(params.get('cosign')) > 0 ? { cosignSeconds: Number(params.get('cosign')) } : {}),
   };
 }
 
-export function settingsSearch({ form, lang, theme, approval, attachments }: PlaygroundSettings): string {
+export function settingsSearch(settings: PlaygroundSettings): string {
+  const { form, lang, theme, approval, attachments, factor, cosignSeconds } = settings;
   return `?${new URLSearchParams({
     module: form, lang, theme, approval, ...(attachments ? { attachments: '1' } : {}),
+    ...(factor === 'none' ? {} : { factor }), ...(cosignSeconds ? { cosign: String(cosignSeconds) } : {}),
   })}`;
 }

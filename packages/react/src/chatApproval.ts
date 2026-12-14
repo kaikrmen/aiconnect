@@ -5,7 +5,7 @@
 
 import type {
   ApprovalAnswer, ApprovalMemory, ApprovalRequest, ApprovalSetting, ApprovalStatus, ChatGuard, ConversationApproval,
-  ToolCall, ToolDefinition,
+  CosignTicket, SecondFactorKind, ToolCall, ToolDefinition,
 } from '@tensorpass/aiconnect';
 import { approvalPolicyOf } from '@tensorpass/aiconnect';
 import type { ChatTurn, ToolActivity } from './useAiChat.ts';
@@ -21,6 +21,15 @@ export interface ToolApproval {
   offersKind?: boolean;
   // True on a card shown because Auto switched to Ask after too many blocks.
   fellBack?: boolean;
+  // True on a card for a call the model said changes data although its tool is labelled read only.
+  readOnlyClaim?: boolean;
+  // `verify` for a card at the factor's step, with the factor it asks for, and true while the site checks the factor.
+  step?: 'approve' | 'verify';
+  factor?: SecondFactorKind;
+  checking?: boolean;
+  // The request the site holds for a second person, and the result of the call once that person approved it.
+  ticket?: CosignTicket;
+  result?: string;
 }
 
 type UpdateTurn = (change: (turn: ChatTurn) => ChatTurn) => void;
@@ -47,13 +56,39 @@ export interface RunApprovalOptions {
 }
 
 function pendingCard(request: ApprovalRequest, decide: (answer: ApprovalAnswer) => void) {
+  const { step = 'approve', factor } = request;
   return (activity: ToolActivity): ToolActivity => ({
     ...activity,
     approval: {
       status: 'pending', title: request.tool.title, offersKind: request.reason === 'mode', fellBack: request.fellBack,
+      ...(step === 'verify' ? { step, factor } : {}),
+      ...(request.reason === 'readOnlyClaim' ? { readOnlyClaim: true } : {}),
     },
     decide,
   });
+}
+
+// The answer of a card at the factor's step leaves the card checking, without its buttons, while the site checks the
+// factor; any other answer settles the card at once.
+function answerOf(request: ApprovalRequest, resolve: (answer: ApprovalAnswer) => void, updateTurn: UpdateTurn,
+  visible: boolean) {
+  return (answer: ApprovalAnswer) => {
+    if (request.step === 'verify' && answer !== 'decline') {
+      updateTurn((turn) => withActivity(turn, request.call, (activity) => ({
+        ...activity, approval: { ...activity.approval!, checking: true }, decide: undefined,
+      }), visible));
+    }
+    resolve(answer);
+  };
+}
+
+// What a settled card keeps of the card that waited: all but the line of a factor being checked.
+function settledFrom(approval: ToolApproval | undefined): Partial<ToolApproval> {
+  if (!approval) {
+    return {};
+  }
+  const { checking, ...kept } = approval;
+  return checking === undefined ? approval : kept;
 }
 
 // The approval of one question's run. The answer of a card resolves once, and a card the run no longer waits for, as
@@ -64,16 +99,17 @@ export function runApproval({ setting, memory, guard, updateTurn, allowAnyway, c
     policy: approvalPolicyOf(setting),
     memory,
     ask: (request) => new Promise<ApprovalAnswer>((resolve) => {
-      updateTurn((turn) => withActivity(turn, request.call, pendingCard(request, resolve),
-        guard.toolVisible(request.call.name)));
+      const visible = guard.toolVisible(request.call.name);
+      updateTurn((turn) => withActivity(turn, request.call,
+        pendingCard(request, answerOf(request, resolve, updateTurn, visible)), visible));
     }),
-    onUpdate: (call, { status, reason }, tool: ToolDefinition) => {
+    onUpdate: (call, { status, reason, ticket }, tool: ToolDefinition) => {
       if (status !== 'approved') {
         callShown();
       }
       updateTurn((turn) => withActivity(turn, call, (activity) => ({
         ...activity,
-        approval: { ...activity.approval, status, reason, title: tool.title },
+        approval: { ...settledFrom(activity.approval), status, reason, title: tool.title, ...(ticket && { ticket }) },
         decide: undefined,
         allowAnyway: status === 'blocked' ? () => allowAnyway(call) : undefined,
       }), guard.toolVisible(call.name)));

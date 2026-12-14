@@ -8,6 +8,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { ApprovalTokenStore } from './approvalTokenStore.ts';
 
+export { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 export { MemoryApprovalTokenStore } from './approvalTokenStore.ts';
 export type { ApprovalTokenStore, MemoryApprovalTokenStoreOptions } from './approvalTokenStore.ts';
 
@@ -60,6 +61,12 @@ export interface ApprovalVerifierOptions {
 }
 
 const TOKEN_PREFIX = 'v1';
+// The shortest key the token takes: 32 bytes, the size of the HMAC-SHA256 output, as RFC 2104 advises at least.
+export const MIN_KEY_BYTES = 32;
+// The longest a token may stay good after it is issued. A token approves one write the visitor or the second person
+// just confirmed, which the page or the site's server runs within minutes, so an hour leaves room for a slow network
+// and keeps a leaked token useless soon after.
+export const MAX_TOKEN_LIFETIME_MS = 60 * 60 * 1000;
 const MAX_ARGUMENT_DEPTH = 64;
 const MAX_DATA_CHARS = 8192;
 const SIGNATURE_BYTES = 32;
@@ -139,27 +146,39 @@ export function hashArguments(args: unknown): string {
 
 function requireKey(key: ApprovalTokenKey): void {
   const bytes = typeof key === 'string' ? Buffer.byteLength(key, 'utf8') : key.byteLength;
-  if (bytes === 0) {
-    throw new Error('An approval token needs a key only the site\'s server holds');
+  if (bytes < MIN_KEY_BYTES) {
+    throw new Error(`An approval token needs a key of at least ${MIN_KEY_BYTES} bytes only the site's server holds, `
+      + 'such as randomBytes(32)');
   }
 }
 
-function requireClaims(claims: ApprovalClaims): void {
+function requireClaims(claims: ApprovalClaims, now: number): void {
   if (typeof claims.toolName !== 'string' || claims.toolName.length === 0
     || typeof claims.visitorId !== 'string' || claims.visitorId.length === 0
-    || !Number.isSafeInteger(claims.expiresAt) || claims.expiresAt <= 0) {
+    || !Number.isSafeInteger(claims.expiresAt) || claims.expiresAt <= now) {
     throw new Error('An approval token needs a tool, a visitor and a future expiry in milliseconds');
   }
+  if (claims.expiresAt - now > MAX_TOKEN_LIFETIME_MS) {
+    throw new Error(`An approval token's expiry is at most ${MAX_TOKEN_LIFETIME_MS / 60_000} minutes away`);
+  }
+}
+
+export interface ApprovalIssuerOptions {
+  /** The clock, overridable in tests. */
+  now?: () => number;
 }
 
 /**
- * The token the site's server gives the page after a factor or a second person approved the call. The signature
+ * The token the site's server gives the page after a factor or a second person approved the call, good for at most
+ * an hour. The signature
  * covers the version and the payload text as they travel, so the verifier need not trust a re-encoding of the JSON
  * it reads. Each token has its own random id, so approving the same call twice still gives two spendable tokens.
  */
-export function issueApprovalToken(claims: ApprovalClaims, key: ApprovalTokenKey): string {
+export function issueApprovalToken(
+  claims: ApprovalClaims, key: ApprovalTokenKey, options: ApprovalIssuerOptions = {},
+): string {
   requireKey(key);
-  requireClaims(claims);
+  requireClaims(claims, options.now?.() ?? Date.now());
   const payload: Payload = {
     v: 1,
     tool: claims.toolName,

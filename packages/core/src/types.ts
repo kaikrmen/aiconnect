@@ -186,6 +186,10 @@ export type WalletLink =
 export interface ToolCallOptions {
   signal?: AbortSignal;
   images?: boolean;
+  // The one time approval token of a call the visitor's second factor confirmed, which the tool's endpoint verifies
+  // before it writes (@tensorpass/aiconnect/approval-token). An MCP server receives it in the call's `_meta`, under
+  // APPROVAL_TOKEN_META.
+  approvalToken?: string;
 }
 
 // What a reading of the tool catalog receives. `signal` aborts when the visitor stops the answer while the

@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ToolCall, ToolDefinition } from '../types.ts';
-import type { ApprovalPolicy } from './approvalPolicy.ts';
+import { approvalPolicyOf } from './approvalPolicy.ts';
+import type { ApprovalMode, ApprovalPolicy, ApprovalRule } from './approvalPolicy.ts';
 import { decideApproval, namesTool } from './decideApproval.ts';
 
 const ORDER: ToolDefinition = { name: 'place_order', description: 'Order a book', inputSchema: { type: 'object' } };
@@ -142,3 +143,17 @@ test('a rule names a tool by its name, a name with * or a regular expression', (
   const global = /^send_/g;
   assert.ok(namesTool(global, 'send_email') && namesTool(global, 'send_email'), 'a global pattern keeps no position');
 });
+
+test('a policy with an unknown mode or effect is refused where the site sets it (review of #456 by @sattwikbhakta26)',
+  () => {
+    const typo = { tool: 'delete_order', effect: 'cosing' } as unknown as ApprovalRule;
+    assert.throws(() => approvalPolicyOf({ rules: [typo] }), /cosing/);
+    const twice = { tool: 'x', effect: ['verify', 'verify'] } as unknown as ApprovalRule;
+    assert.throws(() => approvalPolicyOf({ rules: [twice] }), TypeError);
+    assert.throws(() => approvalPolicyOf('Auto mode' as ApprovalMode), /approval mode/);
+    assert.throws(() => approvalPolicyOf({ mode: 'manual' as ApprovalMode }), /approval mode/);
+    const known: ApprovalRule[] = ['allow', 'ask', 'deny', 'verify', 'cosign'].map((effect) => (
+      { tool: 'x', effect: effect as ApprovalRule['effect'] }));
+    assert.doesNotThrow(() => approvalPolicyOf({ mode: 'trust', rules: [...known,
+      { tool: 'y', effect: ['cosign', 'verify'] }] }));
+  });

@@ -1,11 +1,13 @@
-// What the demo's dev and preview servers add to Vite: the bookshop's MCP server at /api/mcp, and
-// the one script build of @tensorpass/aiconnect-elements at /aiconnect-elements.js, which the plain HTML page
-// public/elements.html loads with a script tag, as a WordPress page would, with the pdf.js and dictation
-// worklet scripts it loads from beside itself.
+// What the demo's dev and preview servers add to Vite: the bookshop's MCP server at /api/mcp, the MCP server of the
+// shop's refund and deletion at /api/shop-actions with the routes of their second factor and second person under
+// /api/approval (approval/approvalRoutes.ts), and the one script build of @tensorpass/aiconnect-elements at
+// /aiconnect-elements.js, which the plain HTML page public/elements.html loads with a script tag, as a WordPress page
+// would, with the pdf.js and dictation worklet scripts it loads from beside itself.
 
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import type { Connect, Plugin } from 'vite';
+import { serveApproval, serveShopActions } from './approval/approvalRoutes.ts';
 import { handleMcp } from './bookMcpServer.ts';
 
 const ELEMENTS_SCRIPTS = new Set(['/aiconnect-elements.js', '/aiconnect-pdf.js', '/aiconnect-pcm-worklet.js']);
@@ -38,6 +40,8 @@ const serveMcp: Connect.NextHandleFunction = (request, response, next) => {
 
 function addRoutes(middlewares: Connect.Server): void {
   middlewares.use('/api/mcp', serveMcp);
+  middlewares.use('/api/shop-actions', serveShopActions);
+  middlewares.use('/api/approval', serveApproval);
   middlewares.use(serveElements);
 }
 

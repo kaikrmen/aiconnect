@@ -1,6 +1,7 @@
 /* The approval card of a tool call in a turn (ApprovalCard.tsx): the action and what it will do, the visitor's
-   buttons, the reason of a call the classifier blocked, and the line of a call declined or left to expire. Its
-   sides are logical, so it reads right to left in Hebrew and Arabic, and its buttons wrap on a phone. */
+   buttons, the factor's step with its code field, the card of a call that waits for a second person, the reason of
+   a call the classifier blocked, and the line of a call declined or left to expire. Its sides are logical, so it
+   reads right to left in Hebrew and Arabic, while the code reads left to right, and its buttons wrap on a phone. */
 
 .aic-tools:focus {
   outline: none;
@@ -41,7 +42,9 @@
 }
 
 .aic-approval[data-state='declined'],
-.aic-approval[data-state='expired'] {
+.aic-approval[data-state='expired'],
+.aic-approval[data-state='refused'],
+.aic-approval[data-state='withdrawn'] {
   padding-block: 8px;
   border-inline-start-color: var(--aic-muted);
   color: var(--aic-muted);
@@ -130,6 +133,27 @@
 }
 
 .aic-approval-button:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 2px;
+}
+
+.aic-approval-code {
+  flex: 1 1 9ch;
+  min-width: 9ch;
+  max-width: 16ch;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--aic-field-edge);
+  border-radius: 10px;
+  background: var(--aic-surface);
+  color: var(--aic-ink);
+  font-family: var(--aic-mono);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.12em;
+}
+
+.aic-approval-code:focus-visible {
   outline: 2px solid var(--aic-focus);
   outline-offset: 2px;
 }

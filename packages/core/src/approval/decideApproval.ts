@@ -1,8 +1,9 @@
 // The decision order of tool approval, the same in every mode, as a pure function. A tool the model was not offered
 // is refused. The site's rules come next, and the first one that matches settles the call, so `deny` holds even in
 // Trust and `ask` shows a card even in Auto. A kind of call the visitor approved for the conversation runs next, then
-// a tool its server annotated `readOnlyHint`, and the mode settles what is left. A stronger effect, such as a second
-// factor, takes its place in `EFFECT_VERDICTS` and keeps this order.
+// a tool its server annotated `readOnlyHint`, unless the model said the call changes data (readOnlyClaim.ts), which
+// shows a card in every mode. The mode settles what is left. A stronger effect, such as a second factor, takes its
+// place in `EFFECT_VERDICTS` and keeps this order.
 
 import type { ToolCall, ToolDefinition } from '../types.ts';
 import type {
@@ -16,6 +17,8 @@ export interface ApprovalQuestion {
   policy: ApprovalPolicy;
   // The tools the visitor approved for the rest of the conversation.
   approvedKinds: ReadonlySet<string>;
+  // True when the model said this call to a tool labelled read only changes data.
+  changesData?: boolean;
 }
 
 type SingleEffect = Extract<ApprovalEffect, string>;
@@ -68,7 +71,8 @@ export function matchingRule(rules: ApprovalRule[] | undefined, call: ToolCall):
   return rules?.find((rule) => namesTool(rule.tool, call.name) && argumentsMatch(rule, call.arguments));
 }
 
-export function decideApproval({ call, tool, policy, approvedKinds }: ApprovalQuestion): ApprovalDecision {
+export function decideApproval({ call, tool, policy, approvedKinds, changesData }: ApprovalQuestion):
+  ApprovalDecision {
   if (!tool) {
     return { verdict: 'deny', reason: 'notOffered' };
   }
@@ -80,7 +84,7 @@ export function decideApproval({ call, tool, policy, approvedKinds }: ApprovalQu
     return { verdict: 'run', reason: 'kind' };
   }
   if (tool.annotations?.readOnlyHint === true) {
-    return { verdict: 'run', reason: 'readOnly' };
+    return changesData ? { verdict: 'ask', reason: 'readOnlyClaim' } : { verdict: 'run', reason: 'readOnly' };
   }
   return { verdict: MODE_VERDICTS[policy.mode ?? 'ask'], reason: 'mode' };
 }

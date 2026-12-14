@@ -9,6 +9,7 @@ import { toNodeHandler } from '@modelcontextprotocol/node';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpServer as ModernMcpServer, createMcpHandler } from '@modelcontextprotocol/server';
+import { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
 import { createChatGuard } from './guards/chatGuard.ts';
 import { McpToolSource } from './mcpToolSource.ts';
 import { toolError } from './toolError.ts';
@@ -460,4 +461,27 @@ test('a tool the server gave no title and no annotations has neither key', async
   const source = new McpToolSource(await listening(serverWithAnnotatedTool(), context));
   const order = (await source.listTools()).at(-1)!;
   assert.deepEqual(Object.keys(order).toSorted(), ['description', 'inputSchema', 'name']);
+});
+
+test('a call the visitor\'s factor confirmed carries its approval token in the call\'s _meta', async (context) => {
+  const received: unknown[] = [];
+  const http = createServer(async (request, response) => {
+    const server = new McpServer({ name: 'bookshop', version: '1.0.0' });
+    server.registerTool('refund_order', { description: 'Refund an order' }, async (extra) => {
+      received.push(extra._meta?.[APPROVAL_TOKEN_META]);
+      return { content: [{ type: 'text', text: 'Refunded' }] };
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    await server.connect(transport);
+    await transport.handleRequest(request, response);
+  });
+  const source = new McpToolSource(await listening(http, context));
+  assert.equal(await source.callTool('refund_order', {}, { approvalToken: 'v1.data.signature' }), 'Refunded');
+  assert.equal(await source.callTool('refund_order', {}), 'Refunded');
+  assert.deepEqual(received, ['v1.data.signature', undefined]);
+});
+
+test('a relative address is taken without a page, as on a server render, and fails at the first request', async () => {
+  const source = new McpToolSource('/api/mcp');
+  await assert.rejects(source.listTools(), /Invalid URL/);
 });

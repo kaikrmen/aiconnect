@@ -2,10 +2,11 @@
 // put it, under the playground's own bar that switches the form, the language, the theme and the mode of tool
 // approval. Every form answers with the shop's tools served from memory, the catalog's search and the order, under the
 // shop's guards, draws the books an answer names as the shop's own cards, and shows an order that waits for the
-// visitor as the book's card with its copies.
+// visitor as the book's card with its copies. With a second factor picked, the shop adds its refund behind that factor
+// and its deletion behind the store manager (secondFactor/secondFactorPolicy.ts).
 
 import { useEffect, useMemo, useState } from 'react';
-import type { AiConnect } from '@tensorpass/aiconnect';
+import type { AiConnect, ApprovalSetting } from '@tensorpass/aiconnect';
 import {
   AiChatInline, AiChatPage, AiChatPanel, AiChatPopup, AiConnectProvider, AiSearch, builtInModuleMessages,
 } from '@tensorpass/aiconnect-react';
@@ -22,7 +23,8 @@ import '@fontsource/reddit-sans/600.css';
 import '@fontsource/reddit-sans/700.css';
 import '@fontsource/reddit-sans/800.css';
 import { BOOKS } from '../bookCatalog.ts';
-import { shopTools } from '../shopTools.ts';
+import { SECOND_FACTOR_RULES, secondFactorPolicy } from '../secondFactor/secondFactorPolicy.ts';
+import { shopTools, shopToolsWithActions } from '../shopTools.ts';
 import { BookCard, bookResults, orderDetails } from './BookCards.tsx';
 import { PlaygroundBar } from './PlaygroundBar.tsx';
 import { readSettings, settingsSearch } from './playgroundSettings.ts';
@@ -56,12 +58,22 @@ interface ShopPageProps {
   copy: ShopCopy;
 }
 
+// The shop's approval: the mode alone, or with the second factor's rules and callbacks.
+function useShopApproval({ approval, factor, cosignSeconds }: PlaygroundSettings): ApprovalSetting {
+  return useMemo(() => (factor === 'none' ? approval : {
+    mode: approval, rules: SECOND_FACTOR_RULES,
+    ...secondFactorPolicy(factor, cosignSeconds ? cosignSeconds * 1000 : undefined),
+  }), [approval, factor, cosignSeconds]);
+}
+
 function ShopPage({ settings, copy }: ShopPageProps) {
-  const { form, attachments, approval } = settings;
+  const { form, attachments, factor } = settings;
+  const approval = useShopApproval(settings);
   const renderToolResults = useMemo(() => bookResults(copy.pages), [copy]);
   const approvalDetails = useMemo(() => orderDetails(copy.pages), [copy]);
   const module = {
-    system: SYSTEM, tools: shopTools, guards: GUARDS, intro: copy.intro, suggestions: copy.suggestions,
+    system: SYSTEM, tools: factor === 'none' ? shopTools : shopToolsWithActions, guards: GUARDS, intro: copy.intro,
+    suggestions: copy.suggestions,
     toolLabels: copy.toolLabels, renderToolResults, credit: true, approval, approvalDetails,
     ...(attachments ? { attachments: {} } : {}),
   };
@@ -98,7 +110,7 @@ export function ModulesPlayground({ client }: { client: AiConnect }) {
     <div className="shop">
       <AiConnectProvider client={client} locale={settings.lang}>
         <PlaygroundBar settings={settings} onChange={change} />
-        <ShopPage key={`${settings.form}:${settings.approval}`} settings={settings}
+        <ShopPage key={`${settings.form}:${settings.approval}:${settings.factor}`} settings={settings}
           copy={SHOP_COPY[settings.lang]} />
       </AiConnectProvider>
     </div>
