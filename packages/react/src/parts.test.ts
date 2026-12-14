@@ -144,8 +144,8 @@ test('a link drawn in the answer shows its bold and code, not their marks', () =
 
 test('the entry exports the parts a host draws, and nothing else at run time', () => {
   assert.deepEqual(Object.keys(parts).sort(), [
-    'AnswerText', 'AttachButton', 'AttachmentChip', 'Composer', 'ComposerAttachments', 'DropZone', 'Lightbox',
-    'PartsProvider', 'QuestionAttachments', 'ToolActivityList', 'TurnBody', 'useAttachments',
+    'AnswerText', 'ApprovalCard', 'AttachButton', 'AttachmentChip', 'Composer', 'ComposerAttachments', 'DropZone',
+    'Lightbox', 'PartsProvider', 'QuestionAttachments', 'ToolActivityList', 'TurnBody', 'useAttachments',
   ]);
 });
 

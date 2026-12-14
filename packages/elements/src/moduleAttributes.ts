@@ -4,16 +4,19 @@
 // guards, the attachments and the credit's link are written as JSON in their attribute; one that does not
 // parse is reported in the console and left out. `attachments` alone, with no value, takes every kind with
 // the default caps, and `credit` alone draws the credit with its link to TensorPass. The module's
-// heading is `heading`, since `title` would show as the browser's tooltip over the whole element.
+// heading is `heading`, since `title` would show as the browser's tooltip over the whole element. `approval` takes the
+// mode of tool approval, `ask`, `auto` or `trust`; a policy with rules, whose `when` is a function, goes through the
+// element's `approval` property (ModuleElement.tsx).
 
-import type { GuardPolicy } from '@tensorpass/aiconnect';
+import type { ApprovalMode, ApprovalSetting, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import type { AttachmentPolicy } from '@tensorpass/aiconnect/attachments';
 import { builtInModuleMessages } from '@tensorpass/aiconnect-react';
+import type { ReactNode } from 'react';
 import type { AiModuleProps, Locale, ModuleCredit } from '@tensorpass/aiconnect-react';
 
 export const SHARED_ATTRIBUTES = [
   'system', 'mcp', 'tool-images', 'heading', 'intro', 'placeholder', 'suggestions', 'tool-labels', 'locale', 'guards',
-  'attachments', 'credit',
+  'attachments', 'credit', 'approval',
 ];
 
 function jsonAttribute<T>(element: HTMLElement, name: string, valid: (value: unknown) => value is T): T | undefined {
@@ -130,6 +133,24 @@ function toolImagesOf(element: HTMLElement): boolean | undefined {
   return undefined;
 }
 
+const APPROVAL_MODES: readonly ApprovalMode[] = ['ask', 'auto', 'trust'];
+
+// The mode of tool approval, and Ask for `approval` alone. Any other value is reported in the console and takes Ask,
+// the mode that shows a card for each call: a site that wrote the attribute wants its calls approved.
+function approvalOf(element: HTMLElement): ApprovalMode | undefined {
+  const raw = element.getAttribute('approval');
+  if (raw === null) {
+    return undefined;
+  }
+  const value = raw.trim();
+  const mode = value === '' ? 'ask' : APPROVAL_MODES.find((each) => each === value);
+  if (!mode) {
+    console.error(`<${element.localName}> reads approval="ask", "auto" or "trust", not ${JSON.stringify(raw)}, so it `
+      + 'asks before each call.');
+  }
+  return mode ?? 'ask';
+}
+
 export function localeOf(element: HTMLElement): Locale {
   const locale = element.getAttribute('locale');
   if (locale === null) {
@@ -140,11 +161,6 @@ export function localeOf(element: HTMLElement): Locale {
   }
   console.error(`<${element.localName}> speaks ${Object.keys(builtInModuleMessages).join(', ')}, not ${locale}.`);
   return 'en';
-}
-
-// The name a chat keeps its conversation under for the rest of the tab's visit (`persist`). An empty one keeps none.
-export function persistOf(element: HTMLElement): string | undefined {
-  return element.getAttribute('persist')?.trim() || undefined;
 }
 
 export function moduleProps(element: HTMLElement): Omit<AiModuleProps, 'tools'> {
@@ -161,5 +177,19 @@ export function moduleProps(element: HTMLElement): Omit<AiModuleProps, 'tools'> 
     guards: jsonAttribute(element, 'guards', isGuardPolicy),
     attachments: attachmentsOf(element),
     credit: creditOf(element),
+    approval: approvalOf(element),
   };
+}
+
+// What an element holds besides its attributes: the `tools` and `approval` properties, and the page's footer.
+export interface ElementExtras {
+  tools?: ToolSource;
+  approval?: ApprovalSetting;
+  footer?: ReactNode;
+}
+
+// The props an element gives its module. The `approval` property, a whole policy, wins over the attribute's mode.
+export function elementProps(element: HTMLElement, { tools, approval, footer }: ElementExtras): AiModuleProps {
+  const attributes = moduleProps(element);
+  return { ...attributes, tools, footer, approval: approval ?? attributes.approval };
 }

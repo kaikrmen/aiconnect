@@ -12,6 +12,8 @@ import { AnswerCode } from './AnswerCode.tsx';
 import { Runs } from './AnswerRuns.tsx';
 import { AnswerTable } from './AnswerTable.tsx';
 
+type ListBlock = Extract<AnswerBlock, { kind: 'list' }>;
+
 // A block keeps its object while it does not change and has no caret, so memo skips it.
 const Block = memo(function Block({ block, caret }: { block: AnswerBlock; caret: ReactNode }) {
   if (block.kind === 'code') {
@@ -37,21 +39,32 @@ const Block = memo(function Block({ block, caret }: { block: AnswerBlock; caret:
     );
   }
   if (block.kind === 'list') {
-    // The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one
-    // column. An item's words sit in a bdi, which reads their own direction, so a Latin name in a Hebrew list
-    // keeps its punctuation at its end without moving that column.
-    const items = block.items.map((runs, index) => (
-      <li key={index}>
-        <bdi><Runs runs={runs} caret={index === block.items.length - 1 ? caret : null} /></bdi>
-      </li>
-    ));
-    return block.ordered
-      ? <ol dir={block.dir} start={block.start}>{items}</ol>
-      : <ul dir={block.dir}>{items}</ul>;
+    return <AnswerList block={block} caret={caret} />;
   }
   const className = block.kind === 'heading' ? 'aic-answer-heading' : undefined;
   return <p className={className}><Runs runs={block.runs} caret={caret} /></p>;
 });
+
+// The list names one direction (listDirection in textDirection.ts), so its numbers or bullets stay in one column.
+// An item's words sit in a bdi, which reads their own direction, so a Latin name in a Hebrew list keeps its
+// punctuation at its end without moving that column. The lists and paragraphs written under an item's words are
+// drawn inside the item, and the caret follows the last of them.
+function AnswerList({ block, caret }: { block: ListBlock; caret: ReactNode }) {
+  const items = block.items.map(({ runs, blocks }, index) => {
+    const itemCaret = index === block.items.length - 1 ? caret : null;
+    return (
+      <li key={index}>
+        <bdi><Runs runs={runs} caret={blocks ? null : itemCaret} /></bdi>
+        {blocks?.map((inner, at) => (
+          <Block key={at} block={inner} caret={at === blocks.length - 1 ? itemCaret : null} />
+        ))}
+      </li>
+    );
+  });
+  return block.ordered
+    ? <ol dir={block.dir} start={block.start}>{items}</ol>
+    : <ul dir={block.dir}>{items}</ul>;
+}
 
 export interface AnswerTextProps {
   text: string;

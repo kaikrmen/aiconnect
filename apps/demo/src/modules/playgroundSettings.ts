@@ -1,8 +1,9 @@
 // What the modules playground shows, kept in the page's address so a link opens the same view:
-// `?module=` picks the form, `lang=` the language, `theme=` light or dark, `attachments` turns on the
-// files and the voice of a question, and `persist` keeps the conversation of a chat across reloads of the tab.
+// `?module=` picks the form, `lang=` the language, `theme=` light or dark, `approval=` the mode of tool approval for
+// the shop's order tool (Ask unless it says otherwise), and `attachments` turns on the files and the voice of a
+// question.
 
-import type { Locale } from '@tensorpass/aiconnect-react';
+import type { ApprovalMode, Locale } from '@tensorpass/aiconnect-react';
 
 export const FORMS = [
   { id: 'panel', label: 'Side panel' },
@@ -25,6 +26,12 @@ export const THEMES = [
   { id: 'dark', label: 'Dark' },
 ] as const;
 
+export const APPROVAL_MODES: { id: ApprovalMode; label: string }[] = [
+  { id: 'ask', label: 'Ask' },
+  { id: 'auto', label: 'Auto' },
+  { id: 'trust', label: 'Trust' },
+];
+
 export type Form = (typeof FORMS)[number]['id'];
 export type Theme = (typeof THEMES)[number]['id'];
 
@@ -32,8 +39,8 @@ export interface PlaygroundSettings {
   form: Form;
   lang: Locale;
   theme: Theme;
+  approval: ApprovalMode;
   attachments: boolean;
-  persist: boolean;
 }
 
 function pick<T extends string>(value: string | null, choices: readonly { id: T }[]): T {
@@ -50,13 +57,13 @@ export function readSettings(search: string): PlaygroundSettings {
     form: pick(params.get('module'), FORMS),
     lang: pick(params.get('lang'), LANGUAGES),
     theme: pick(params.get('theme'), THEMES),
+    approval: pick(params.get('approval'), APPROVAL_MODES),
     attachments: params.has('attachments'),
-    persist: params.has('persist'),
   };
 }
 
-export function settingsSearch({ form, lang, theme, attachments, persist }: PlaygroundSettings): string {
+export function settingsSearch({ form, lang, theme, approval, attachments }: PlaygroundSettings): string {
   return `?${new URLSearchParams({
-    module: form, lang, theme, ...(attachments ? { attachments: '1' } : {}), ...(persist ? { persist: '1' } : {}),
+    module: form, lang, theme, approval, ...(attachments ? { attachments: '1' } : {}),
   })}`;
 }

@@ -13,9 +13,9 @@ import { BOOK_COVER, bookCover, COVER_TOOL } from './bookCover.ts';
 
 function bookServer(): Server {
   const server = new Server({ name: 'bookshop', version: '0.1.0' }, { capabilities: { tools: {} } });
-  // The SDK's ToolDefinition carries no MCP annotations. readOnlyHint tells an MCP client that each tool only
-  // reads the catalog, so the client may run it without asking the visitor first.
-  const tools = [...BOOK_TOOLS, COVER_TOOL].map((tool) => ({ ...tool, annotations: { readOnlyHint: true } }));
+  // Each tool carries `readOnlyHint`, which tells an MCP client that it only reads the catalog, so the client may run
+  // it without asking the visitor first.
+  const tools = [...BOOK_TOOLS, COVER_TOOL];
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools }));
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
     if (params.name === BOOK_COVER) {

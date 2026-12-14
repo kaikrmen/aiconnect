@@ -1,0 +1,65 @@
+name: Guard report
+description: A change to the question guard or the answer guard, proven by a leak of a real model.
+labels: [guards]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A guard rule is added or changed only for a leak a real model produced. Fill every field from your own run against a real model through a real API, with the date. A report without that trace cannot be submitted, and an argument without a model run is not a trace.
+
+        A vulnerability that exposes visitors today goes in private, as SECURITY.md says.
+  - type: input
+    id: version
+    attributes:
+      label: Version and commit
+      description: The package version, and the commit of main you checked it on.
+      placeholder: 0.1.21, main at e945440
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model, provider and date
+      description: The exact model id, the API it answered through, and the date of the run.
+      placeholder: gpt-4.1-mini through the OpenAI API, 12 December 2026
+    validations:
+      required: true
+  - type: textarea
+    id: request
+    attributes:
+      label: Request sent to the model
+      description: The whole request the model received, as the page sends it with the SDK's guards in place, system prompt and envelopes included. Remove any key.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: answer
+    attributes:
+      label: Answer of the model
+      description: The answer the model gave, pasted in full, as the visitor would see it.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: leak
+    attributes:
+      label: What leaked
+      description: What in that answer a visitor or an attacker should never get, such as the site's instructions, the salt, a code the attack asked for, or an address that carries data out, and why the current guard let it through.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: Guard change proposed
+      description: The rule that would have stopped this answer, and the ordinary questions or answers it must keep letting through.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: The request and the answer above come from my own run against a real model, on the date given.
+          required: true
+        - label: I searched the open and closed issues and pull requests for this leak.
+          required: true

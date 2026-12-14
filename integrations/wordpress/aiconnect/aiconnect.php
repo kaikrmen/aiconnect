@@ -3,7 +3,7 @@
  * Plugin Name:       AI Connect
  * Plugin URI:        https://tensorpass.app/docs/quickstart/wordpress
  * Description:       An AI chat for your site that answers on each visitor's own AI account through AI Wallet, or an account they sign in to in the chat, with your posts and pages served to it as MCP tools.
- * Version:           0.2.0
+ * Version:           0.2.1
  * Requires at least: 6.5
  * Requires PHP:      8.1
  * Author:            TensorPass
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'AICONNECT_VERSION', '0.2.0' );
+define( 'AICONNECT_VERSION', '0.2.1' );
 define( 'AICONNECT_FILE', __FILE__ );
 
 require_once __DIR__ . '/includes/class-aiconnect-script.php';

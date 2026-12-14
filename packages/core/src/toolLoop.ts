@@ -10,16 +10,25 @@
 // that reached its token limit while it wrote tool calls runs none of them and ends with `answer_interrupted`,
 // as does an answer that ends without any text where the visitor expects one. A tool's images reach the model
 // only with `toolImages`, drawn again and within one budget per request (toolResults.ts); without it, the model
-// reads a text stand in for each one, and so does `onToolResult`.
+// reads a text stand in for each one, and so does `onToolResult`. With `approval`, each call the loop may run passes
+// the approval gate first (approval/approvalGate.ts), and the model reads the SDK's approval instructions after the
+// site's own.
 
 import { answerPiece } from './answerSteps.ts';
+import { DENIED, gateToolCall, memoryOf } from './approval/approvalGate.ts';
+import type { ConversationApproval } from './approval/approvalGate.ts';
+import { withApprovalInstructions } from './approval/approvalInstructions.ts';
+import { noteApproval } from './approval/approvalMemory.ts';
+import { checkApprovalPolicy } from './approval/approvalPolicy.ts';
+import type { ApprovalMemory } from './approval/approvalMemory.ts';
 import { GuardStop } from './guards/chatGuard.ts';
 import type { ChatGuard } from './guards/chatGuard.ts';
 import type { AnswerStop } from './guards/policy.ts';
 import { toolError } from './toolError.ts';
 import { drawnToolResult, hasImages, toolResultsForModel, toolResultStandIn } from './toolResults.ts';
 import type {
-  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolResultPart, ToolSource,
+  AssistantMessage, ChatMessage, ChatResponse, ProviderSession, ToolCall, ToolDefinition, ToolMessage, ToolResultPart,
+  ToolSource,
 } from './types.ts';
 import { untilStopped } from './untilStopped.ts';
 import { WalletRequestError } from './walletProvider.ts';
@@ -28,6 +37,8 @@ const DEFAULT_MAX_STEPS = 6;
 // The tool calls run for one answer of the model. The calls past it get a tool error.
 const DEFAULT_MAX_TOOL_CALLS = 8;
 const NOT_OFFERED = toolError('this tool is not available');
+// Added to the id of a blocked call the visitor allowed anyway, for the second time it reaches the model.
+const ALLOWED_SUFFIX = '_allowed';
 const TOO_MANY_CALLS = toolError('too many tool calls in one answer');
 // The status of an answer that stopped in its middle, as a web account gives it (openAiCompatibleSession.ts).
 const INTERRUPTED_STATUS = 502;
@@ -52,6 +63,11 @@ export interface ConversationOptions extends ConversationHooks {
   // Whether the images of the tool results reach the model: true when the site allows them and the connection
   // takes them (`takesToolImages`).
   toolImages?: boolean;
+  // Tool approval: the site's policy, the card the interface shows and the conversation's memory. Without it, every
+  // call the model was offered runs as soon as the model asks.
+  approval?: ConversationApproval;
+  // A call the Auto classifier blocked that the visitor allowed anyway: the run runs it once, then asks the model.
+  allowedCall?: ToolCall;
 }
 
 // The answer's text as it streams, checked with everything streamed before it in the question.
@@ -64,7 +80,10 @@ interface StreamWatch {
 
 interface ConversationRun {
   options: ConversationOptions;
+  // The messages the model reads before the run's own: the site's, with the approval instructions when it has any.
+  history: ChatMessage[];
   added: ChatMessage[];
+  approvalMemory?: ApprovalMemory;
   signal?: AbortSignal;
   watch?: StreamWatch;
 }
@@ -105,9 +124,14 @@ function watchStream(guard: ChatGuard, onText: ConversationHooks['onText'], cut:
 // The guarded run of a question: its question checked, and a signal that also cuts the model's answer
 // when the stream trips a guard.
 function startRun(options: ConversationOptions): ConversationRun {
-  const { guard } = options;
+  const { guard, approval } = options;
+  if (approval) {
+    checkApprovalPolicy(approval.policy);
+  }
+  const history = approval ? withApprovalInstructions(options.messages) : options.messages;
+  const approvalMemory = approval ? memoryOf(approval) : undefined;
   if (!guard) {
-    return { options, added: [], signal: options.signal };
+    return { options, history, added: [], approvalMemory, signal: options.signal };
   }
   guard.remember(options.messages);
   const question = options.messages.findLast((message) => message.role === 'user');
@@ -117,17 +141,28 @@ function startRun(options: ConversationOptions): ConversationRun {
   }
   const cut = new AbortController();
   const signal = options.signal ? AbortSignal.any([options.signal, cut.signal]) : cut.signal;
-  return { options, added: [], signal, watch: watchStream(guard, options.onText, () => cut.abort()) };
+  const watch = watchStream(guard, options.onText, () => cut.abort());
+  return { options, history, added: [], approvalMemory, signal, watch };
+}
+
+// The model receives each tool's name, description and input schema. A tool's title and annotations are for the
+// site's interface and the approval gate, so they never reach the wallet or a provider.
+function modelTools(tools?: ToolDefinition[]): ToolDefinition[] | undefined {
+  return tools?.map((tool) => ({
+    name: tool.name,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+  }));
 }
 
 async function askModel(run: ConversationRun, tools?: ToolDefinition[]): Promise<ChatResponse> {
   const { options, signal, watch } = run;
-  const messages = toolResultsForModel([...options.messages, ...run.added], options.toolImages === true);
+  const messages = toolResultsForModel([...run.history, ...run.added], options.toolImages === true);
   let response: ChatResponse;
   try {
     response = await options.session.chat({
       messages: options.guard ? options.guard.forModel(messages) : messages,
-      tools,
+      tools: modelTools(tools),
       signal,
       onText: watch ? watch.onText : options.onText,
     });
@@ -184,7 +219,7 @@ async function keptResult(result: string | ToolResultPart[], images: boolean): P
 
 // Runs one call with the run's signal. A failing tool answers the model with a tool error, while a stopped
 // run ends the conversation, so Stop does not wait for a tool that hangs.
-async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun): Promise<ChatMessage> {
+async function runToolCall(tools: ToolSource, call: ToolCall, run: ConversationRun): Promise<ToolMessage> {
   const { options: hooks, signal } = run;
   const images = hooks.toolImages === true;
   hooks.onToolCall?.(call);
@@ -217,6 +252,30 @@ function refusalOf(call: ToolCall, offered: ToolDefinition[], hasRoom: boolean):
   return hasRoom ? null : refuse(TOO_MANY_CALLS);
 }
 
+// The tool error the approval gate gives a call in place of its run, or null when the call may run. The gate reads
+// the conversation as the site gave it, the calls of this answer included.
+async function approvalRefusal(
+  run: ConversationRun, call: ToolCall, tools: OfferedTools, results: ChatMessage[],
+): Promise<ChatMessage | null> {
+  const { options, approvalMemory } = run;
+  if (!options.approval || !approvalMemory) {
+    return null;
+  }
+  const content = await gateToolCall({
+    approval: options.approval, memory: approvalMemory, session: options.session, offered: tools.definitions,
+    messages: [...options.messages, ...run.added, ...results], signal: run.signal,
+  }, call);
+  if (content === null) {
+    return null;
+  }
+  // A call the visitor saw on a card or as a block opens a paragraph, as the page opens one on its update. A call a
+  // rule denied stays out of the page, as a call to a tool not offered does.
+  if (content !== DENIED) {
+    run.watch?.toolCalled();
+  }
+  return { role: 'tool', toolCallId: call.id, name: call.name, content };
+}
+
 // Answers every call of one model answer, so each call keeps its result in the conversation. A stopped
 // conversation runs no further tool.
 async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: OfferedTools): Promise<ChatMessage[]> {
@@ -226,7 +285,7 @@ async function answerToolCalls(run: ConversationRun, calls: ToolCall[], tools: O
   let ran = 0;
   for (const call of calls) {
     run.signal?.throwIfAborted();
-    const refusal = refusalOf(call, tools.definitions, ran < limit);
+    const refusal = refusalOf(call, tools.definitions, ran < limit) ?? await approvalRefusal(run, call, tools, results);
     if (refusal) {
       results.push(refusal);
       continue;
@@ -247,11 +306,29 @@ function concluding(message: AssistantMessage): AssistantMessage {
   return message.toolCalls?.length ? { role: 'assistant', content: message.content } : message;
 }
 
+// The call a safety check blocked and the visitor allowed anyway, run once with the arguments the visitor saw. The
+// conversation already holds the block under the call's id, so the run adds the call again under an id of its own,
+// which providers require to be unique, while the interface's hooks see the call it showed.
+async function runAllowedCall(run: ConversationRun, tools: ToolSource, call: ToolCall): Promise<void> {
+  const sent = { ...call, id: `${call.id}${ALLOWED_SUFFIX}` };
+  run.added.push({ role: 'assistant', content: '', toolCalls: [sent] });
+  run.watch?.toolCalled();
+  const result = await runToolCall(tools, call, run);
+  run.options.guard?.remember([result]);
+  run.added.push({ ...result, toolCallId: sent.id });
+  if (run.approvalMemory) {
+    noteApproval(run.approvalMemory);
+  }
+}
+
 // Returns the messages the conversation gained: assistant turns and tool results, ending with
 // the final assistant answer.
 export async function runConversation(options: ConversationOptions): Promise<ChatMessage[]> {
   const run = startRun(options);
   const { tools } = options;
+  if (tools && options.allowedCall) {
+    await runAllowedCall(run, tools, options.allowedCall);
+  }
   const maxSteps = options.maxSteps ?? DEFAULT_MAX_STEPS;
   // The catalog is read once, at the first step that offers tools. A run of one step never reads it, so
   // a catalog that cannot be read does not stop an answer that could not have used it.

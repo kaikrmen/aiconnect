@@ -12,7 +12,9 @@
 import { Client, SdkHttpError, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { toolResultContent, toolResultText } from './mcpToolResult.ts';
 import { toolError } from './toolError.ts';
-import type { ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolSource } from './types.ts';
+import type {
+  ToolAnnotations, ToolCallOptions, ToolDefinition, ToolListOptions, ToolResultPart, ToolSource,
+} from './types.ts';
 
 // The fetch the client sends its requests with, called with the server's address and the request.
 export type McpFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -56,6 +58,13 @@ function endConnection(connection: Connection): void {
   }
   connection.ended = true;
   closeIfDone(connection);
+}
+
+// The hints the server gave the tool, or nothing when it gave none.
+function hintsOf(given: ToolAnnotations = {}): ToolAnnotations | undefined {
+  const validKeys = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'] as const;
+  const keys = validKeys.filter((key) => given[key] !== undefined);
+  return keys.length > 0 ? Object.fromEntries(keys.map((key) => [key, given[key]])) : undefined;
 }
 
 export class McpToolSource implements ToolSource {
@@ -138,11 +147,19 @@ export class McpToolSource implements ToolSource {
     const cacheMode = authorization === this.listedFor ? 'use' : 'refresh';
     const { tools } = await this.request((client) => client.listTools(undefined, { signal, cacheMode }));
     this.listedFor = authorization;
-    return tools.map((tool) => ({
-      name: tool.name,
-      description: tool.description ?? '',
-      inputSchema: tool.inputSchema,
-    }));
+    return tools.map((tool) => {
+      // MCP 2025-06-18 gave tools a title of their own. Servers of earlier revisions have it among the annotations,
+      // so that revision has a client read `annotations.title` before it falls back to the name.
+      const title = tool.title ?? tool.annotations?.title;
+      const annotations = hintsOf(tool.annotations);
+      return {
+        name: tool.name,
+        description: tool.description ?? '',
+        inputSchema: tool.inputSchema,
+        ...(title !== undefined && { title }),
+        ...(annotations && { annotations }),
+      };
+    });
   }
 
   // A stopped answer aborts the call's request, which rejects at once in place of the client's timeout. Every block

@@ -1,11 +1,17 @@
-// A conversation a site keeps for the rest of the tab's visit, under a name it gives (`persist`): the turns the
-// module shows, the transcript the model reads, whether the module was open and the web account that answered, in
-// the tab's sessionStorage under `aiconnect:chat:<name>`. A page that loads again, such as the next page of a site
-// whose every link loads a new page, takes the conversation back where it stopped. The browser keeps sessionStorage
-// with the tab: a tab the visitor reopens, or a browser that restores its last session, gets it back. New chat,
-// signing out of a web account, a wallet that no longer connects the site and `forgetConversation` forget it. Chats
-// with one name share their conversation from page to page; the chats of one page each take their own
-// (`claimConversation`).
+// The conversation of every chat, kept for the rest of the tab's visit: the turns the module shows, the transcript
+// the model reads, whether the module was open and the web account that answered, in the tab's sessionStorage. A page
+// that loads again, such as the next page of a site whose every link loads a new page, takes the conversation back
+// where it stopped. The browser keeps sessionStorage with the tab: a tab the visitor reopens, or a browser that
+// restores its last session, gets it back. New chat, signing out of a web account and a wallet that stops connecting
+// a page it connected forget it (useKeptConversation.ts).
+//
+// The key is `aiconnect:chat:<variant>:<hash>`, the hash taken over the chat's instructions. Both are stable from page
+// to page and need nothing from the site. The variant (`inline`, `panel`, `popup`, `page`, or `hook` for `useAiChat`
+// in the site's own interface) keeps a popup and an inline chat of one page apart. The instructions keep two chats of
+// one variant apart, such as a shop's assistant and its returns desk, and a site whose chat on the next page has the
+// same instructions finds the same conversation there. The record names the AI account that answered it, and a page
+// connected through another account forgets it (`belongsTo`). Two chats of one page under one key would each write
+// over the other's conversation, so the second one keeps none and is reported in the console (`claimConversation`).
 //
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. The files the visitor attached and the images the tools
@@ -64,8 +70,32 @@ export function tabStorage(): Storage | null {
   return attempt(() => (globalThis as { window?: Window }).window?.sessionStorage ?? null);
 }
 
-export function conversationKey(name: string): string {
-  return KEY_PREFIX + name;
+// The chat a conversation is kept for: its form, or `hook` for `useAiChat` in the site's own interface.
+export type ChatVariant = 'inline' | 'panel' | 'popup' | 'page' | 'hook';
+
+export interface ChatIdentity {
+  variant: ChatVariant;
+  system: string;
+}
+
+// A 53 bit hash of `text` in base 36 (cyrb53): short, and the same in every browser. It names a record and guards
+// nothing, since the record also names the account it belongs to.
+function textHash(text: string): string {
+  let first = 0xdeadbeef;
+  let second = 0x41c6ce57;
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    first = Math.imul(first ^ code, 2654435761);
+    second = Math.imul(second ^ code, 1597334677);
+  }
+  first = Math.imul(first ^ (first >>> 16), 2246822507) ^ Math.imul(second ^ (second >>> 13), 3266489909);
+  second = Math.imul(second ^ (second >>> 16), 2246822507) ^ Math.imul(first ^ (first >>> 13), 3266489909);
+  return (4294967296 * (2097151 & second) + (first >>> 0)).toString(36);
+}
+
+// The key a chat keeps its conversation under in the tab's storage, as the header describes.
+export function conversationKey({ variant, system }: ChatIdentity): string {
+  return `${KEY_PREFIX}${variant}:${textHash(system)}`;
 }
 
 // A file the visitor attached without its data: its chip keeps the name, the size and the kind. `source`, the PDF
@@ -154,42 +184,24 @@ export function storedText(conversation: SavedConversation, limit = SAVED_CONVER
   return base > limit ? null : joined(head, keptTurns.pieces, keptMessages.pieces);
 }
 
-export function forgetSaved(name: string, storage: Storage | null = tabStorage()): void {
-  attempt(() => storage?.removeItem(conversationKey(name)));
+export function forgetSaved(key: string, storage: Storage | null = tabStorage()): void {
+  attempt(() => storage?.removeItem(key));
 }
 
-// The chats of the page that keep their conversation, by name, each with what starts it over.
-const claimed = new Map<string, Set<() => void>>();
+// The keys the chats of the page keep their conversation under.
+const claimed = new Set<string>();
 
-// Claims `name` for one chat of the page, with what starts that chat over when the site forgets its conversation,
-// and returns its release. Two chats of one page under one name would each write its own conversation over the
-// other's, so the second one is reported in the console: chats with one name share their conversation from page to
-// page, and the chats of one page each take a name of their own.
-export function claimConversation(name: string, startOver: () => void = () => undefined): () => void {
-  const chats = claimed.get(name) ?? new Set<() => void>();
-  const own = () => startOver();
-  chats.add(own);
-  claimed.set(name, chats);
-  if (chats.size === 2) {
-    console.error(`Two chats of this page keep their conversation under persist="${name}". Give each chat of a page `
-      + 'a name of its own: chats with one name share their conversation from page to page, not on one page.');
+// Claims `key` for one chat of the page and returns its release, or null when another chat of the page holds it.
+// Two chats of one page under one key, the same form with the same instructions, would each write its own
+// conversation over the other's, so the second one keeps none and is reported in the console.
+export function claimConversation(key: string): (() => void) | null {
+  if (claimed.has(key)) {
+    console.error('Two chats of this page have the same form and the same instructions, so only the first keeps its '
+      + 'conversation from page to page. Give each chat of a page its own instructions.');
+    return null;
   }
-  return () => {
-    chats.delete(own);
-    if (chats.size === 0) {
-      claimed.delete(name);
-    }
-  };
-}
-
-// Forgets the conversation kept under `name` and starts the page's chats kept under it over, as a site does when its
-// visitor signs out of the site's own account, so the next person at that computer does not see the answers of the
-// signed in account.
-export function forgetConversation(name: string): void {
-  forgetSaved(name);
-  for (const startOver of [...claimed.get(name) ?? []]) {
-    startOver();
-  }
+  claimed.add(key);
+  return () => claimed.delete(key);
 }
 
 const ROLES = new Set<unknown>(['user', 'assistant', 'tool']);
@@ -208,15 +220,15 @@ function isStored(value: unknown): value is StoredConversation {
     && Array.isArray(value.transcript) && value.transcript.every(isMessage);
 }
 
-// The conversation kept under `name`, or null. One that does not read back is forgotten.
-export function readConversation(name: string, storage: Storage | null = tabStorage()): SavedConversation | null {
-  const text = attempt(() => storage?.getItem(conversationKey(name)) ?? null);
+// The conversation kept under `key`, or null. One that does not read back is forgotten.
+export function readConversation(key: string, storage: Storage | null = tabStorage()): SavedConversation | null {
+  const text = attempt(() => storage?.getItem(key) ?? null);
   if (!text) {
     return null;
   }
   const stored: unknown = attempt(() => JSON.parse(text));
   if (!isStored(stored)) {
-    forgetSaved(name, storage);
+    forgetSaved(key, storage);
     return null;
   }
   const { turns, transcript, open, account } = stored;
@@ -229,12 +241,11 @@ export function belongsTo(saved: SavedConversation, account: WebAccountId | null
   return saved.account === account || (saved.turns.length === 0 && saved.transcript.length === 0);
 }
 
-// Keeps the conversation under `name`. An empty conversation of a closed module leaves nothing behind. A storage that
+// Keeps the conversation under `key`. An empty conversation of a closed module leaves nothing behind. A storage that
 // refuses the write, as a full one does, keeps nothing either, rather than an earlier conversation the next page
 // would take back without its last exchanges.
-export function writeConversation(name: string, conversation: SavedConversation,
+export function writeConversation(key: string, conversation: SavedConversation,
   storage: Storage | null = tabStorage()): void {
-  const key = conversationKey(name);
   const empty = conversation.turns.length === 0 && conversation.transcript.length === 0;
   const text = empty && !conversation.open ? null : storedText(conversation);
   const written = text !== null && attempt(() => {
@@ -246,14 +257,14 @@ export function writeConversation(name: string, conversation: SavedConversation,
   }
 }
 
-// Keeps whether the module is open beside the conversation kept under `name`.
-export function keepOpen(name: string, open: boolean, storage: Storage | null = tabStorage()): void {
-  const saved = readConversation(name, storage) ?? { turns: [], transcript: [], open: false, account: null };
-  writeConversation(name, { ...saved, open }, storage);
+// Keeps whether the module is open beside the conversation kept under `key`.
+export function keepOpen(key: string, open: boolean, storage: Storage | null = tabStorage()): void {
+  const saved = readConversation(key, storage) ?? { turns: [], transcript: [], open: false, account: null };
+  writeConversation(key, { ...saved, open }, storage);
 }
 
 // Whether a module opens again on the page that took its conversation back: the visitor left it open, and it does not
 // cover that page, as the panel and the popup on a phone, and the full page mode anywhere, would.
-export function reopens(name: string, covers: boolean, storage: Storage | null = tabStorage()): boolean {
-  return !covers && readConversation(name, storage)?.open === true;
+export function reopens(key: string, covers: boolean, storage: Storage | null = tabStorage()): boolean {
+  return !covers && readConversation(key, storage)?.open === true;
 }

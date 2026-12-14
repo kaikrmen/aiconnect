@@ -16,10 +16,10 @@ export interface AiChatPopupProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPopup({ ref, ...props }: AiChatPopupProps) {
   const { moduleMessages } = useAiConnect();
-  const chat = useModuleChat(props);
+  const chat = useModuleChat({ ...props, variant: 'popup' });
   const {
     open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId,
-  } = useOverlay(props, 'phone', { persist: props.persist, restored: chat.restored });
+  } = useOverlay(props, 'phone', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   const label = props.launcherLabel ?? (open ? moduleMessages.closeChat : moduleMessages.openChat);
   return (

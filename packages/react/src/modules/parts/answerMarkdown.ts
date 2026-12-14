@@ -1,6 +1,7 @@
-// The answer's text as the blocks a module draws: paragraphs, headings, bulleted or numbered lists, each made
-// of inline runs (answerInline.ts), fenced code blocks, dividers, GFM pipe tables (tableMarkdown.ts) and
-// quotations. Models write light Markdown even when asked for plain text, so the module shows it as formatting.
+// The answer's text as the blocks a module draws: paragraphs, headings, bulleted or numbered lists nested as
+// CommonMark nests them (answerList.ts), each made of inline runs (answerInline.ts), fenced code blocks, dividers,
+// GFM pipe tables (tableMarkdown.ts) and quotations. Models write light Markdown even when asked for plain text, so
+// the module shows it as formatting.
 // A line of three dashes, asterisks or underscores or more, spaced or not, is the divider a model writes between
 // sections, and a line of `=` or `-` right under a paragraph turns that paragraph into a heading, as CommonMark
 // reads both. A code block shows the lines received so far as soon as its fence opens. A link the
@@ -17,15 +18,23 @@
 
 import { inlineRuns } from './answerInline.ts';
 import type { InlineRun } from './answerInline.ts';
+import { addItemLine, addListItem, listItem } from './answerList.ts';
+import type { OpenItem } from './answerList.ts';
 import { readTable, waitsForTable } from './tableMarkdown.ts';
 import type { TableAlign, TableSource } from './tableMarkdown.ts';
-import { firstStrongDirection, listDirection, runsText, withDirection } from './textDirection.ts';
+import { withDirection } from './textDirection.ts';
+
+/** A list item: its words, and the blocks written under them, the lists nested in it and the paragraphs after them. */
+export interface ListItem {
+  runs: InlineRun[];
+  blocks?: AnswerBlock[];
+}
 
 export type AnswerBlock =
   | { kind: 'paragraph'; runs: InlineRun[] }
   | { kind: 'heading'; runs: InlineRun[] }
   // A list's direction is that of the text above it, or of its own first letter (listDirection).
-  | { kind: 'list'; ordered: boolean; start?: number; items: InlineRun[][]; dir?: 'rtl' | 'ltr' }
+  | { kind: 'list'; ordered: boolean; start?: number; items: ListItem[]; dir?: 'rtl' | 'ltr' }
   | { kind: 'code'; language: string; text: string }
   | { kind: 'rule' }
   // The direction is that of the first letter of the table or the quotation, where it has one.
@@ -36,12 +45,10 @@ export type AnswerBlock =
   }
   | { kind: 'quote'; blocks: AnswerBlock[]; dir?: 'rtl' | 'ltr' };
 
-// A list item's marker and the spaces after it, whose width is the column the item's words start at.
-const BULLET = /^(\s*[-*•]\s+)(.*)$/;
-const NUMBERED = /^(\s*(\d+)[.)]\s+)(.*)$/;
-const INDENT = /^\s*/;
-const TAB_STOP = 4;
-const HEADING = /^\s*#{1,6}\s+(.*)$/;
+// The `s` flag lets a heading's words and a fence's info hold a lone `\r` or a line separator: without it `(.*)$`
+// failed on one at the end of a line and tried again from every split of the spaces or marks before it, 90 ms on a
+// line of 16,000 of them.
+const HEADING = /^\s*#{1,6}\s+(.*)$/s;
 // A divider, as CommonMark reads one (a thematic break): three or more of the same mark, with spaces between
 // them or not, indented by three spaces at most. It is read before a list item, since `* * *` and `- - -`
 // start as bullets.
@@ -52,7 +59,7 @@ const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/;
 // A fence of three backticks or tildes or more opens a code block, the first word after it naming the
 // code's language. A backtick fence's line holds no other backtick, as in CommonMark.
-const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/;
+const FENCE = /^([ \t]*)(\x60{3,}|~{3,})(.*)$/s;
 const PARTIAL_FENCE = /^[ \t]*(\x60{1,2}|~{1,2})$/;
 const PARTIAL_RULE = /^ {0,3}([-*_])(?:[ \t]*\1)?[ \t]*$/;
 const QUOTE = /^ {0,3}>/;
@@ -75,64 +82,10 @@ function withoutClosingHashes(text: string): string {
   return end === 0 || words[end - 1] === ' ' || words[end - 1] === '\t' ? words.slice(0, end).trimEnd() : words;
 }
 
-// The columns `space` takes at the start of a line, a tab reaching the next multiple of four as in CommonMark.
-function columnsOf(space: string): number {
-  let columns = 0;
-  for (const char of space) {
-    columns = char === '\t' ? columns + TAB_STOP - (columns % TAB_STOP) : columns + 1;
-  }
-  return columns;
-}
-
-interface ListItemLine {
-  ordered: boolean;
-  number: number;
-  text: string;
-  // The column the item's words start at: 2 under `- `, 3 under `1. `, 4 under `10. `.
-  column: number;
-}
-
-function listItem(line: string): ListItemLine | null {
-  const bullet = BULLET.exec(line);
-  if (bullet) {
-    return { ordered: false, number: 1, text: bullet[2], column: columnsOf(bullet[1]) };
-  }
-  const numbered = NUMBERED.exec(line);
-  return numbered
-    ? { ordered: true, number: Number(numbered[2]), text: numbered[3], column: columnsOf(numbered[1]) }
-    : null;
-}
-
-// Adds a list item to the list above it when that list has the same kind, else starts a list. A numbered
-// list keeps the number of its first item, so the steps a code block splits go on counting. A list that has no
-// direction yet takes that of the first item with a letter.
-function addListItem(blocks: AnswerBlock[], item: ListItemLine): void {
-  const runs = inlineRuns(item.text);
-  const last = blocks.at(-1);
-  if (last?.kind === 'list' && last.ordered === item.ordered) {
-    last.items.push(runs);
-    const dir = last.dir ?? firstStrongDirection(runsText(runs));
-    if (dir) {
-      last.dir = dir;
-    }
-    return;
-  }
-  const start = item.ordered ? { start: item.number } : {};
-  const dir = listDirection(blocks, runs);
-  blocks.push({ kind: 'list', ordered: item.ordered, ...start, items: [runs], ...(dir ? { dir } : {}) });
-}
-
-// Whether `line` belongs to the last item of the list above it, as CommonMark reads it: a line right under the
-// item, or one after a blank line indented to the column of the item's words, as a model writes a step's
-// explanation under the step. Under `1. ` that takes three spaces, so a line of two after a blank line ends the list.
-function joinsItem({ blocks, afterBlank, itemColumn }: LinesState, line: string): boolean {
-  return blocks.at(-1)?.kind === 'list' && (!afterBlank || columnsOf(INDENT.exec(line)?.[0] ?? '') >= itemColumn);
-}
-
 // Adds a line to the blocks read so far: an underline turns the paragraph right above it into a heading,
-// a list item joins the list above it, a heading and a divider stand alone, a line that belongs to the list item
-// above it joins that item on a line of its own (joinsItem), and other lines join the paragraph above them until a
-// blank line ends it.
+// a list item joins the list above it or a list inside one of its items (answerList.ts), a heading and a divider
+// stand alone, a line that belongs to a list item above it joins that item, and other lines join the paragraph
+// above them until a blank line ends it.
 function addLine(state: LinesState, line: string): void {
   const { blocks, afterBlank } = state;
   const last = blocks.at(-1);
@@ -147,8 +100,7 @@ function addLine(state: LinesState, line: string): void {
   }
   const item = listItem(line);
   if (item) {
-    addListItem(blocks, item);
-    state.itemColumn = item.column;
+    state.open = addListItem(blocks, state.open, item);
     return;
   }
   const heading = HEADING.exec(line);
@@ -156,8 +108,9 @@ function addLine(state: LinesState, line: string): void {
     blocks.push({ kind: 'heading', runs: inlineRuns(withoutClosingHashes(heading[1])) });
     return;
   }
-  if (last?.kind === 'list' && joinsItem(state, line)) {
-    last.items.at(-1)?.push({ kind: 'text', text: '\n' }, ...inlineRuns(line.trim()));
+  const open = addItemLine(blocks, state.open, line, afterBlank);
+  if (open) {
+    state.open = open;
     return;
   }
   if (inParagraph) {
@@ -179,13 +132,16 @@ export function keepAllowedLinks(blocks: AnswerBlock[], allowed: (href: string) 
     return run.kind === 'link' ? runs(run.runs) : [run];
   });
   const row = (cells: InlineRun[][]): InlineRun[][] => cells.map(runs);
+  const item = ({ runs: words, blocks: inner }: ListItem): ListItem => ({
+    runs: runs(words), ...(inner ? { blocks: keepAllowedLinks(inner, allowed) } : {}),
+  });
   return blocks.map((block): AnswerBlock => {
     switch (block.kind) {
       case 'code':
       case 'rule':
         return block;
       case 'list':
-        return { ...block, items: block.items.map(runs) };
+        return { ...block, items: block.items.map(item) };
       case 'table':
         return { ...block, header: row(block.header), rows: block.rows.map(row) };
       case 'quote':
@@ -306,9 +262,8 @@ interface LinesState {
   blocks: AnswerBlock[];
   afterBlank: boolean;
   code: OpenCode | null;
-  // The column of the words of the last list item read (joinsItem). A reading that resumes rereads the list from
-  // its first item, so the column is never carried from a reading before.
-  itemColumn: number;
+  // The list items a line may still join (answerList.ts).
+  open: OpenItem[];
 }
 
 // Reads the line at `at` into the blocks and returns how many lines it took. A table or a quotation takes the
@@ -353,9 +308,7 @@ export interface LinesReading {
 export function readLines(reading: Reading, above: AnswerBlock[] = [], afterBlank = true): LinesReading {
   const { streaming } = reading;
   const lines = streaming && endsInPartialMark(reading.lines) ? reading.lines.slice(0, -1) : reading.lines;
-  const state: LinesState = { reading: { ...reading, lines }, blocks: [...above], afterBlank, code: null,
-    itemColumn: Number.POSITIVE_INFINITY,
-  };
+  const state: LinesState = { reading: { ...reading, lines }, blocks: [...above], afterBlank, code: null, open: [] };
   const starts: BlockStart[] = [];
   for (let at = 0; at < lines.length;) {
     const count = state.blocks.length;

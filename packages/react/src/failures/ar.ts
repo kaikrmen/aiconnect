@@ -55,7 +55,8 @@ export const arFailures: FailureMessages = {
     plan_level_not_included: 'لا تشمل خطة TensorPass الخاصة بك هذا المستوى من الذكاء. انتقل إلى خطة أكبر '
       + 'لاستخدامه.',
     account_signed_out: 'سجّل {account} خروجك. اربط الذكاء الاصطناعي الخاص بك مرة أخرى لتسجيل الدخول.',
-    account_no_credit: 'لم يبقَ رصيد في حساب {account} الخاص بك. أضف رصيدًا لدى {account}، أو اربط حسابًا آخر.',
+    account_no_credit: 'لم يبقَ رصيد في حساب {account} الخاص بك. أضف رصيدًا عبر '
+      + 'https://openrouter.ai/settings/credits، أو سجّل الخروج لتربط حسابًا آخر.',
     account_limit: '{account} بلغ حد الاستخدام في الوقت الحالي. حاول مرة أخرى لاحقًا.',
     model_unavailable: 'لا يوفّر {account} النموذج الذي يستخدمه هذا الموقع. اربط حسابًا آخر، أو حاول مرة أخرى لاحقًا.',
     provider_refused: 'لم يتمكّن {account} من الإجابة عن هذا السؤال. حاول مرة أخرى بعد قليل.',

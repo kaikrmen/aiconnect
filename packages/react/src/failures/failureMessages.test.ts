@@ -47,6 +47,13 @@ test('a failure names the visitor\'s wallet, and the phone and an account on the
   }
 });
 
+test('an OpenRouter account with no credit left reads where to add credit, in every language', () => {
+  for (const [locale, messages] of Object.entries(builtInFailureMessages)) {
+    const line = failureText(failure('account_no_credit', 402), { account: 'OpenRouter', host: null, messages });
+    assert.match(line, /https:\/\/openrouter\.ai\/settings\/credits/, `${locale}: ${line}`);
+  }
+});
+
 test('a failure without a code gets the general line, and an older wallet\'s is read from its status', () => {
   const context = { account: 'ChatGPT', host: 'extension' as const, messages: en };
   assert.equal(failureText(new Error('network down'), context), 'Something went wrong. Try again in a moment.');

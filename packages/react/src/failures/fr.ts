@@ -63,8 +63,8 @@ export const frFailures: FailureMessages = {
     plan_level_not_included: 'Votre forfait TensorPass ne comprend pas ce niveau d\'intelligence. Passez à un '
       + 'forfait supérieur pour l\'utiliser.',
     account_signed_out: '{account} vous a déconnecté. Connectez de nouveau votre IA pour vous reconnecter.',
-    account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit chez {account}, ou connectez un '
-      + 'autre compte.',
+    account_no_credit: 'Votre compte {account} n\'a plus de crédit. Ajoutez du crédit sur '
+      + 'https://openrouter.ai/settings/credits, ou déconnectez-vous pour connecter un autre compte.',
     account_limit: '{account} a atteint sa limite d\'utilisation pour le moment. Réessayez plus tard.',
     model_unavailable: '{account} ne propose pas le modèle qu\'utilise ce site. Connectez un autre compte, ou '
       + 'réessayez plus tard.',

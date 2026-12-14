@@ -17,10 +17,10 @@ export interface AiChatPanelProps extends AiModuleProps, AiOverlayProps {}
 
 export function AiChatPanel({ ref, ...props }: AiChatPanelProps) {
   const { moduleMessages } = useAiConnect();
-  const chat = useModuleChat(props);
+  const chat = useModuleChat({ ...props, variant: 'panel' });
   const {
     open, show, close, toggle, layerRef, fieldRef, launcherRef, titleId, layerId,
-  } = useOverlay(props, 'phone', { persist: props.persist, restored: chat.restored });
+  } = useOverlay(props, 'phone', { key: chat.keptAs, restored: chat.restored });
   useModuleHandle(ref, chat.ask, show);
   const title = props.title ?? moduleMessages.title;
   return (

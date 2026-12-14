@@ -2,13 +2,16 @@
 // `moduleMessages`, to match its voice. The modules also read the connect window's copy for the
 // connection steps they show.
 
+import { builtInApprovalMessages } from './approvalMessages.ts';
+import type { ApprovalMessages } from './approvalMessages.ts';
 import { builtInLauncherMessages } from './launcher.ts';
 import type { LauncherMessages } from './launcher.ts';
 import type { Locale } from './pickerMessages.ts';
 
 // The modules' copy. The direction, the headings and the labels of the buttons that open a chat come from
-// the launcher module, which the Web Components' loader reads too.
-export interface ModuleMessages extends LauncherMessages {
+// the launcher module, which the Web Components' loader reads too, and the words of tool approval from
+// approvalMessages.ts.
+export interface ModuleMessages extends LauncherMessages, ApprovalMessages {
   intro: string;
   placeholder: string;
   searchPlaceholder: string;
@@ -70,6 +73,7 @@ export interface ModuleMessages extends LauncherMessages {
 
 const enModules: ModuleMessages = {
   ...builtInLauncherMessages.en,
+  ...builtInApprovalMessages.en,
   intro: 'What would you like to know?',
   placeholder: 'Ask a question',
   searchPlaceholder: 'Search or ask a question',
@@ -122,6 +126,7 @@ const enModules: ModuleMessages = {
 
 const frModules: ModuleMessages = {
   ...builtInLauncherMessages.fr,
+  ...builtInApprovalMessages.fr,
   intro: 'Que voulez-vous savoir\u00a0?',
   placeholder: 'Posez votre question',
   searchPlaceholder: 'Cherchez ou posez une question',
@@ -175,6 +180,7 @@ const frModules: ModuleMessages = {
 
 const heModules: ModuleMessages = {
   ...builtInLauncherMessages.he,
+  ...builtInApprovalMessages.he,
   intro: 'מה תרצו לדעת?',
   placeholder: 'כתבו שאלה',
   searchPlaceholder: 'חפשו או שאלו שאלה',
@@ -227,6 +233,7 @@ const heModules: ModuleMessages = {
 
 const arModules: ModuleMessages = {
   ...builtInLauncherMessages.ar,
+  ...builtInApprovalMessages.ar,
   intro: 'ماذا تريد أن تعرف؟',
   placeholder: 'اطرح سؤالًا',
   searchPlaceholder: 'ابحث أو اطرح سؤالًا',
@@ -279,6 +286,7 @@ const arModules: ModuleMessages = {
 
 const zhModules: ModuleMessages = {
   ...builtInLauncherMessages.zh,
+  ...builtInApprovalMessages.zh,
   intro: '你想了解什么？',
   placeholder: '提个问题',
   searchPlaceholder: '搜索或提问',

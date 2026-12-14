@@ -50,7 +50,8 @@ final class AIConnect_Mcp {
 
 	public static function handle( WP_REST_Request $request ): WP_REST_Response {
 		$message = $request->get_json_params();
-		if ( ! is_array( $message ) || '2.0' !== ( $message['jsonrpc'] ?? null ) || ! is_string( $message['method'] ?? null ) ) {
+		$valid   = is_array( $message ) && '2.0' === ( $message['jsonrpc'] ?? null ) && is_string( $message['method'] ?? null );
+		if ( ! $valid ) {
 			return self::error( null, -32600, 'Invalid request', 400 );
 		}
 		// A notification, such as notifications/initialized, expects no answer.
@@ -140,43 +141,56 @@ final class AIConnect_Mcp {
 		if ( '' === $query ) {
 			return self::tool_error( 'Give the words to search for in query.' );
 		}
-		$limit = max( 1, min( self::MAX_RESULTS, (int) ( $arguments['limit'] ?? 5 ) ) );
-		$posts = get_posts(
+		$limit   = max( 1, min( self::MAX_RESULTS, (int) ( $arguments['limit'] ?? 5 ) ) );
+		$entries = self::read_posts(
 			array(
-				's'                => $query,
-				'post_type'        => self::public_types(),
-				'post_status'      => 'publish',
-				'has_password'     => false,
-				'posts_per_page'   => $limit,
-				'suppress_filters' => false,
-			)
+				's'              => $query,
+				'posts_per_page' => $limit,
+			),
+			array( self::class, 'summary' )
 		);
-		if ( ! $posts ) {
+		if ( ! $entries ) {
 			return self::text( sprintf( 'No post or page matches "%s". Try other words.', $query ) );
 		}
-		return self::text( self::json( array_map( array( self::class, 'summary' ), $posts ) ) );
+		return self::text( self::json( $entries ) );
 	}
 
 	private static function get_post( array $arguments ): array {
-		$post = get_post( (int) ( $arguments['id'] ?? 0 ) );
-		if ( ! self::is_public( $post ) ) {
+		$id = (int) ( $arguments['id'] ?? 0 );
+		// WP_Query reads a p of 0 as no id at all, which would match every post.
+		$entries = $id > 0 ? self::read_posts( array( 'p' => $id ), array( self::class, 'full_entry' ) ) : array();
+		if ( ! $entries ) {
 			return self::tool_error( 'No published post or page has this id.' );
 		}
-		$content = self::plain_text( $post->post_content );
-		$entry   = self::summary( $post ) + array( 'content' => mb_substr( $content, 0, self::MAX_CONTENT ) );
-		return self::text( self::json( $entry ) );
+		return self::text( self::json( $entries[0] ) );
 	}
 
 	/**
-	 * Only what any visitor can already read: published, without a password, of a public post type.
+	 * Reads the posts a query finds among those any visitor can reach: published, without a password, of a public
+	 * post type. Each post is read inside the loop, so the filters of the query, of the content and of the
+	 * excerpt run as on the post's own page, and a membership or paywall plugin hides from the tools what it
+	 * hides from a visitor who is not signed in.
 	 *
-	 * @param mixed $post What get_post returned.
+	 * @param array    $query The query's own arguments.
+	 * @param callable $read  Turns the loop's current post into the tool's entry.
 	 */
-	private static function is_public( $post ): bool {
-		return $post instanceof WP_Post
-			&& 'publish' === $post->post_status
-			&& '' === $post->post_password
-			&& in_array( $post->post_type, self::public_types(), true );
+	private static function read_posts( array $query, callable $read ): array {
+		$posts   = new WP_Query(
+			$query + array(
+				'post_type'           => self::public_types(),
+				'post_status'         => 'publish',
+				'has_password'        => false,
+				'ignore_sticky_posts' => true,
+				'no_found_rows'       => true,
+			)
+		);
+		$entries = array();
+		while ( $posts->have_posts() ) {
+			$posts->the_post();
+			$entries[] = $read( get_post() );
+		}
+		wp_reset_postdata();
+		return $entries;
 	}
 
 	private static function public_types(): array {
@@ -189,17 +203,34 @@ final class AIConnect_Mcp {
 			'title'   => wp_specialchars_decode( get_the_title( $post ), ENT_QUOTES ),
 			'url'     => get_permalink( $post ),
 			'date'    => get_post_time( 'Y-m-d', true, $post ),
-			'excerpt' => wp_trim_words( self::plain_text( self::excerpt_source( $post ) ), self::EXCERPT_WORDS ),
+			'excerpt' => wp_trim_words( self::plain_text( self::shown_excerpt( $post ) ), self::EXCERPT_WORDS, '…' ),
 		);
 	}
 
+	private static function full_entry( WP_Post $post ): array {
+		$content = self::plain_text( self::shown_content( $post ) );
+		return self::summary( $post ) + array( 'content' => mb_substr( $content, 0, self::MAX_CONTENT ) );
+	}
+
 	/**
-	 * The excerpt the author wrote, or the post's content without one.
+	 * The post's whole content as its page shows it, every page of a paged post included, as the REST API's
+	 * posts endpoint renders it.
 	 *
-	 * @param WP_Post $post The post.
+	 * @param WP_Post $post The loop's current post.
 	 */
-	private static function excerpt_source( WP_Post $post ): string {
-		return '' !== $post->post_excerpt ? $post->post_excerpt : $post->post_content;
+	private static function shown_content( WP_Post $post ): string {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter.
+		return apply_filters( 'the_content', $post->post_content );
+	}
+
+	/**
+	 * The excerpt as the_excerpt() shows it: the one the author wrote, or the start of the shown content.
+	 *
+	 * @param WP_Post $post The loop's current post.
+	 */
+	private static function shown_excerpt( WP_Post $post ): string {
+		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WordPress's own filter.
+		return apply_filters( 'the_excerpt', get_the_excerpt( $post ) );
 	}
 
 	/**

@@ -1,0 +1,55 @@
+# A contributor's pull request that changes the guards (packages/core/src/guards) must carry the trace of a leak of a
+# real model in its "Leak trace" section: the model, the request, the answer and what leaked. Without it the check
+# fails and the pull request is closed with the rule; once the trace is in the body, the author opens it again.
+# The job reads only the pull request's metadata and file list. It never checks out or runs the pull request's code,
+# which is what makes pull_request_target safe here. Maintainers' pull requests are exempt.
+name: Guard proof
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  trace:
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Require a leak trace on a guard change
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          BODY: ${{ github.event.pull_request.body }}
+          ASSOCIATION: ${{ github.event.pull_request.author_association }}
+        run: |
+          case "$ASSOCIATION" in
+            OWNER|MEMBER|COLLABORATOR) echo "A maintainer's pull request."; exit 0 ;;
+          esac
+          files=$(gh api "repos/$GH_REPO/pulls/$NUMBER/files" --paginate -q '.[].filename')
+          if ! printf '%s\n' "$files" | grep -q '^packages/core/src/guards/'; then
+            echo "No guard file changes."
+            exit 0
+          fi
+          missing=$(node -e '
+            const body = (process.env.BODY ?? "").replace(/<!--[\s\S]*?-->/g, "");
+            const labels = ["Model, provider and date:", "Request sent to the model:", "Answer of the model:", "What leaked:"];
+            const section = body.split(/^## Leak trace\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+            const at = labels.map((label) => section.indexOf(label));
+            const missing = labels.filter((label, i) => {
+              if (at[i] < 0) return true;
+              const next = at.filter((p) => p > at[i]).sort((a, b) => a - b)[0] ?? section.length;
+              return section.slice(at[i] + label.length, next).trim().length === 0;
+            });
+            process.stdout.write(missing.join("; "));
+          ')
+          if [ -z "$missing" ]; then
+            echo "The leak trace is filled."
+            exit 0
+          fi
+          gh pr close "$NUMBER" --comment "This pull request changes the guards, which needs the trace of a leak of a real model in its \"Leak trace\" section, as CONTRIBUTING.md says. Missing: $missing. Fill the section from your own run, then open the pull request again."
+          echo "::error::Leak trace missing: $missing"
+          exit 1

@@ -156,7 +156,7 @@ test('a quotation is the run of lines that start with the mark, read as blocks o
   const [quote, after] = answerBlocks('> Returns are free\n> within 30 days.\n>\n> - keep the box\n\nThen ask us.');
   assert.deepEqual(quote, { kind: 'quote', dir: 'ltr', blocks: [
     { kind: 'paragraph', runs: [...text('Returns are free'), ...text('\n'), ...text('within 30 days.')] },
-    { kind: 'list', ordered: false, items: [text('keep the box')], dir: 'ltr' },
+    { kind: 'list', ordered: false, items: [{ runs: text('keep the box') }], dir: 'ltr' },
   ] });
   assert.equal(after.kind, 'paragraph');
   assert.deepEqual(answerBlocks('>no space').map((block) => block.kind), ['quote']);

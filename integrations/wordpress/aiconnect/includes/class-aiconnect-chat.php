@@ -2,11 +2,10 @@
 /**
  * The chat, written as an <aiconnect-chat> element by the [aiconnect_chat] shortcode and the AI Connect Chat
  * block. Both take the same settings and point the chat at the site's own MCP server, so the visitor's model
- * answers from the site's posts and pages. Every chat carries the site key of the plugin's settings, if any, and
- * the plugin's sign in return page. A chat set to persist keeps its conversation as the visitor moves from page to
- * page, until they start a new chat or close the tab, and the browser keeps it in a tab it reopens. The shortcode
- * names it, and the block names it `chat`. The name a page writes also carries the signed in user, so after a sign
- * out the next person in that tab starts empty.
+ * answers from the site's posts and pages. Every chat carries the site key and the developer ID of the plugin's
+ * settings, if any, and the plugin's sign in return page. Every chat keeps its conversation as the visitor moves from page to page, until
+ * they start a new chat or close the tab, and the browser keeps it in a tab it reopens. The conversation goes on only
+ * with the AI account that answered it.
  *
  * @package AIConnect
  */
@@ -28,7 +27,7 @@ final class AIConnect_Chat {
 	}
 
 	/**
-	 * [aiconnect_chat variant="popup" heading="Ask us" launcher_label="Ask" persist="chat" system="…"]
+	 * [aiconnect_chat variant="popup" heading="Ask us" launcher_label="Ask" system="…"]
 	 *
 	 * @param array|string $attributes The shortcode's attributes, or an empty string without any.
 	 */
@@ -40,7 +39,6 @@ final class AIConnect_Chat {
 				'launcher_label' => '',
 				'placeholder'    => '',
 				'system'         => '',
-				'persist'        => '',
 			),
 			is_array( $attributes ) ? $attributes : array(),
 			self::SHORTCODE
@@ -61,7 +59,6 @@ final class AIConnect_Chat {
 				'launcher_label' => $attributes['launcherLabel'] ?? '',
 				'placeholder'    => $attributes['placeholder'] ?? '',
 				'system'         => $attributes['system'] ?? '',
-				'persist'        => empty( $attributes['persist'] ) ? '' : 'chat',
 			)
 		);
 	}
@@ -82,30 +79,14 @@ final class AIConnect_Chat {
 			'placeholder'      => $settings['placeholder'],
 			'locale'           => self::locale(),
 			'site-key'         => AIConnect_Settings::site_key(),
+			'dev-id'           => AIConnect_Settings::dev_id(),
 			'sign-in-callback' => AIConnect_Script::sign_in_page(),
-			'persist'          => self::persist_name( $settings['persist'] ),
 		);
 		$html    = '<aiconnect-chat';
 		foreach ( array_filter( $element, 'strlen' ) as $name => $value ) {
 			$html .= sprintf( ' %s="%s"', $name, esc_attr( $value ) );
 		}
 		return $html . '></aiconnect-chat>';
-	}
-
-	/**
-	 * The name the chat keeps its conversation under: the one the shortcode or the block gives, with a hash of the
-	 * signed in user's ID, so a conversation kept while one user was signed in stays out of the chat of the visitor
-	 * or the user who follows in that tab. Empty when the chat keeps none.
-	 *
-	 * @param string $name The name the shortcode or the block gives.
-	 */
-	private static function persist_name( string $name ): string {
-		$name = sanitize_key( $name );
-		$user = get_current_user_id();
-		if ( '' === $name || 0 === $user ) {
-			return $name;
-		}
-		return $name . '-' . substr( wp_hash( 'aiconnect-chat-' . $user ), 0, 12 );
 	}
 
 	private static function default_instructions(): string {

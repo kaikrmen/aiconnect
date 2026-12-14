@@ -1,10 +1,13 @@
-// The bookshop's own book card, on its shelf and under an answer. Under an answer, the cards are the
-// books the catalog search returned that the answer names, in the order the answer names them: the
-// modules' `renderToolResults` draws them.
+// The bookshop's own book card, on its shelf, under an answer and on the card of an order that waits for the
+// visitor. Under an answer, the cards are the books the catalog search returned that the answer names, in the order
+// the answer names them: the modules' `renderToolResults` draws them. The order's card is the modules'
+// `approvalDetails`: the book's card and its copies.
 
 import type { ReactNode } from 'react';
+import type { ToolCall } from '@tensorpass/aiconnect';
 import type { ChatTurn } from '@tensorpass/aiconnect-react';
-import { SEARCH_BOOKS } from '../bookCatalog.ts';
+import { BOOKS, SEARCH_BOOKS } from '../bookCatalog.ts';
+import { PLACE_ORDER, readOrder } from '../bookOrder.ts';
 import type { Book } from '../bookCatalog.ts';
 
 function foundBooks(turn: ChatTurn): Book[] {
@@ -52,6 +55,23 @@ export function bookResults(pages: (count: number) => string) {
       <ul className="book-results">
         {books.map((book) => <li key={book.title}><BookCard book={book} pages={pages(book.pages)} /></li>)}
       </ul>
+    );
+  };
+}
+
+// The book an order names and its copies, or nothing for another call, whose card shows its arguments.
+export function orderDetails(pages: (count: number) => string) {
+  return (call: ToolCall): ReactNode => {
+    const order = call.name === PLACE_ORDER ? readOrder(call.arguments) : null;
+    const book = order && !('error' in order) ? BOOKS.find((each) => each.title === order.title) : undefined;
+    if (!book || !order || 'error' in order) {
+      return undefined;
+    }
+    return (
+      <div className="order-details">
+        <BookCard book={book} pages={pages(book.pages)} />
+        <span className="order-copies">× {order.copies}</span>
+      </div>
     );
   };
 }

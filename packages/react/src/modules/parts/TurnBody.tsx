@@ -10,8 +10,11 @@ import { AnswerText } from './AnswerText.tsx';
 import { WaveIcon } from './icons.tsx';
 import { ToolActivityList } from './ToolActivity.tsx';
 
-// How a turn's tools are named and how their results are drawn.
-export type TurnView = Pick<AiModuleProps, 'toolLabels' | 'renderToolResults'>;
+// How a turn's tools are named, what a call that waits for the visitor will do, and how their results are drawn.
+export type TurnView = Pick<AiModuleProps, 'toolLabels' | 'renderToolResults' | 'approvalDetails'>;
+
+// A call the visitor declined, left to expire or that the classifier blocked never runs, so it holds no answer back.
+const SETTLED_UNRUN = new Set<string | undefined>(['declined', 'expired', 'blocked']);
 
 export interface TurnBodyProps {
   turn: ChatTurn;
@@ -28,11 +31,13 @@ export interface TurnBodyProps {
 
 export function TurnBody({ turn, live, stopped, view, linkAllowed, attachments }: TurnBodyProps) {
   const { moduleMessages } = useModuleCopy();
-  const toolRunning = turn.tools.some((activity) => activity.result === null);
+  const toolRunning = turn.tools.some((activity) => activity.result === null
+    && !SETTLED_UNRUN.has(activity.approval?.status));
   const results = view.renderToolResults?.(turn, { attachments });
   return (
     <>
-      <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={live} />
+      <ToolActivityList tools={turn.tools} labels={view.toolLabels} live={live}
+        approvalDetails={view.approvalDetails} />
       {live && !turn.answer && !toolRunning ? (
         <p className="aic-thinking"><WaveIcon size={16} className="aic-live-arcs" />{moduleMessages.thinking}</p>
       ) : null}

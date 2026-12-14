@@ -30,6 +30,14 @@ body:
     validations:
       required: true
   - type: checkboxes
+    id: not-guard
+    attributes:
+      label: Guards
+      description: A change to the question guard or the answer guard is filed with the Guard report form, which asks for the trace of a leak of a real model.
+      options:
+        - label: This report is not about the question guard or the answer guard.
+          required: true
+  - type: checkboxes
     id: checks
     attributes:
       label: Checks

@@ -1,9 +1,10 @@
 <?php
 /**
- * The plugin's one setting, the site's TensorPass site key, on the AI Connect page under Settings. With a key,
- * a visitor without AI Wallet can sign in to the TensorPass plan in the chat; without one, the chat offers
- * OpenRouter alone. The key is public: it names the site and is written into the pages that show a chat. The
- * command `npx @tensorpass/aiconnect site-key <domain>` issues one.
+ * The plugin's two settings on the AI Connect page under Settings. The site's TensorPass site key lets a visitor
+ * without AI Wallet sign in to the TensorPass plan in the chat; without one, the chat offers OpenRouter alone. The
+ * command `npx @tensorpass/aiconnect site-key <domain>` issues one. The developer ID is the Solana or Bitcoin
+ * address of the developer who set the chat up, which earns them a share of the plan payments of the subscribers
+ * the site brings. Both are public: the plugin writes them into the pages that show a chat.
  *
  * @package AIConnect
  */
@@ -12,10 +13,17 @@ defined( 'ABSPATH' ) || exit;
 
 final class AIConnect_Settings {
 
-	const OPTION = 'aiconnect_site_key';
-	const PAGE   = 'aiconnect';
-	const GROUP  = 'aiconnect';
-	const FORMAT = '/^tpk_[A-Za-z0-9_-]{24}$/';
+	const OPTION     = 'aiconnect_site_key';
+	const DEV_OPTION = 'aiconnect_dev_id';
+	const PAGE       = 'aiconnect';
+	const GROUP      = 'aiconnect';
+	const SECTION    = 'aiconnect_web_accounts';
+	const FORMAT     = '/^tpk_[A-Za-z0-9_-]{24}$/';
+	/**
+	 * The shape of a Solana address in base58, of a Bitcoin bech32 address in one case, or of a Bitcoin base58
+	 * address. TensorPass checks the curve and the checksum when the chat sends the address.
+	 */
+	const DEV_FORMAT = '/^([1-9A-HJ-NP-Za-km-z]{32,44}|bc1[02-9ac-hj-np-z]{8,87}|BC1[02-9AC-HJ-NP-Z]{8,87}|[13][1-9A-HJ-NP-Za-km-z]{25,34})$/';
 
 	public static function register(): void {
 		register_setting(
@@ -27,15 +35,18 @@ final class AIConnect_Settings {
 				'sanitize_callback' => array( self::class, 'sanitize' ),
 			)
 		);
-		add_settings_section( 'aiconnect_web_accounts', __( 'Visitors without AI Wallet', 'aiconnect' ), '__return_null', self::PAGE );
-		add_settings_field(
-			self::OPTION,
-			__( 'TensorPass site key', 'aiconnect' ),
-			array( self::class, 'field' ),
-			self::PAGE,
-			'aiconnect_web_accounts',
-			array( 'label_for' => self::OPTION )
+		register_setting(
+			self::GROUP,
+			self::DEV_OPTION,
+			array(
+				'type'              => 'string',
+				'default'           => '',
+				'sanitize_callback' => array( self::class, 'sanitize_dev_id' ),
+			)
 		);
+		add_settings_section( self::SECTION, __( 'Visitors without AI Wallet', 'aiconnect' ), '__return_null', self::PAGE );
+		add_settings_field( self::OPTION, __( 'TensorPass site key', 'aiconnect' ), array( self::class, 'field' ), self::PAGE, self::SECTION, array( 'label_for' => self::OPTION ) );
+		add_settings_field( self::DEV_OPTION, __( 'Developer ID', 'aiconnect' ), array( self::class, 'dev_field' ), self::PAGE, self::SECTION, array( 'label_for' => self::DEV_OPTION ) );
 	}
 
 	public static function add_page(): void {
@@ -56,8 +67,26 @@ final class AIConnect_Settings {
 		return self::site_key();
 	}
 
+	/**
+	 * The developer ID as saved: an address of the right shape, or nothing. Another value keeps the ID saved before it.
+	 *
+	 * @param mixed $value The value the settings form sent.
+	 */
+	public static function sanitize_dev_id( $value ): string {
+		$dev_id = trim( (string) $value );
+		if ( '' === $dev_id || 1 === preg_match( self::DEV_FORMAT, $dev_id ) ) {
+			return $dev_id;
+		}
+		add_settings_error( self::DEV_OPTION, 'aiconnect_dev_id_invalid', __( 'A developer ID is a Solana or a Bitcoin address.', 'aiconnect' ) );
+		return self::dev_id();
+	}
+
 	public static function site_key(): string {
 		return (string) get_option( self::OPTION, '' );
+	}
+
+	public static function dev_id(): string {
+		return (string) get_option( self::DEV_OPTION, '' );
 	}
 
 	public static function field(): void {
@@ -67,6 +96,19 @@ final class AIConnect_Settings {
 			esc_attr( self::site_key() )
 		);
 		echo '<p class="description">' . esc_html__( 'Lets a visitor without AI Wallet answer with a TensorPass plan. Without a key, the chat offers OpenRouter to those visitors.', 'aiconnect' ) . '</p>';
+	}
+
+	public static function dev_field(): void {
+		printf(
+			'<input type="text" id="%1$s" name="%1$s" value="%2$s" class="regular-text code" spellcheck="false" autocomplete="off">',
+			esc_attr( self::DEV_OPTION ),
+			esc_attr( self::dev_id() )
+		);
+		printf(
+			'<p class="description">%1$s <a href="https://plan.tensorpass.app/developers">%2$s</a></p>',
+			esc_html__( 'The Solana or Bitcoin address of the developer who set up this chat. The developer earns 2.5% of each TensorPass plan payment of a subscriber this site brings, and the site 2.5% for 2 years. Without it, the site earns 5% for a year.', 'aiconnect' ),
+			esc_html__( 'Check an address and its earnings.', 'aiconnect' )
+		);
 	}
 
 	public static function page(): void {

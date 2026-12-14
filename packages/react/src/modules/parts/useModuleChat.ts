@@ -3,13 +3,16 @@
 // connect window and stays on screen; it goes out on its own once the wallet connects the site or the
 // visitor signs in on the page, and stays with the connection step while a sign in waits. Signing out of a
 // web account starts the conversation again from the connection step. Another iPhone browser's hand over to
-// Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts).
+// Safari carries that question, which comes back in Safari as a draft in the question box (useDraftText.ts). The
+// conversation is kept for the tab's visit under a key named after the module's form (savedConversation.ts).
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WalletRequestError } from '@tensorpass/aiconnect';
-import type { ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
+import type { ApprovalSetting, ConnectionState, GuardPolicy, ToolSource } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
-import { useAiChat } from '../../useAiChat.ts';
+import { useChatKeptUnder } from '../../useAiChat.ts';
+import { useConversationKey } from '../../useKeptConversation.ts';
+import type { ChatVariant } from '../../savedConversation.ts';
 import type { AskedQuestion } from '../../useAiChat.ts';
 
 export interface ModuleChatOptions {
@@ -18,7 +21,9 @@ export interface ModuleChatOptions {
   mcp?: string;
   guards?: GuardPolicy;
   toolImages?: boolean;
-  persist?: string;
+  approval?: ApprovalSetting;
+  // The module's form, which names the key its conversation is kept under, or null for one that keeps none.
+  variant: ChatVariant | null;
 }
 
 // The states in which the connection is still settling on its own, without the visitor.
@@ -138,9 +143,10 @@ function useResetOnSignOut(reset: () => void) {
   }), [client, reset]);
 }
 
-export function useModuleChat({ system, tools, mcp, guards, toolImages, persist }: ModuleChatOptions) {
+export function useModuleChat({ system, tools, mcp, guards, toolImages, approval, variant }: ModuleChatOptions) {
   const toolSource = useMemo(() => tools ?? (mcp ? mcpTools(mcp) : undefined), [tools, mcp]);
-  const chat = useAiChat({ system, tools: toolSource, guards, toolImages, persist });
+  const keptAs = useConversationKey(variant, system);
+  const chat = useChatKeptUnder({ system, tools: toolSource, guards, toolImages, approval }, keptAs);
   const { pendingQuestion, ask, forget } = usePendingQuestion(chat.send);
   const draft = useCarriedDraft();
   const { turns, reset: resetChat, dropFailedTurn } = chat;
@@ -160,7 +166,7 @@ export function useModuleChat({ system, tools, mcp, guards, toolImages, persist 
     }
   }, [turns, ask, dropFailedTurn]);
 
-  return { ...chat, ask, reset, retry, pendingQuestion, draft };
+  return { ...chat, ask, reset, retry, pendingQuestion, draft, keptAs };
 }
 
 export type ModuleChat = ReturnType<typeof useModuleChat>;

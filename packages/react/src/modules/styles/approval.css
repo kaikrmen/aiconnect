@@ -1,0 +1,147 @@
+/* The approval card of a tool call in a turn (ApprovalCard.tsx): the action and what it will do, the visitor's
+   buttons, the reason of a call the classifier blocked, and the line of a call declined or left to expire. Its
+   sides are logical, so it reads right to left in Hebrew and Arabic, and its buttons wrap on a phone. */
+
+.aic-tools:focus {
+  outline: none;
+}
+
+.aic-tools:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+
+.aic-approval-item {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aic-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 100%;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border-inline-start: 3px solid var(--aic-cyan);
+  background: var(--aic-surface);
+  box-shadow: 0 0 0 1px var(--aic-border);
+  color: var(--aic-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  animation: aic-rise-in 220ms var(--aic-m-ease);
+}
+
+.aic-approval[data-state='blocked'] {
+  border-inline-start-color: var(--aic-danger);
+}
+
+.aic-approval[data-state='declined'],
+.aic-approval[data-state='expired'] {
+  padding-block: 8px;
+  border-inline-start-color: var(--aic-muted);
+  color: var(--aic-muted);
+}
+
+.aic-approval-title {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.aic-approval-action {
+  font-weight: 800;
+}
+
+.aic-approval-note,
+.aic-approval-reason,
+.aic-approval-status {
+  margin: 0;
+  color: var(--aic-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.aic-approval-reason {
+  color: var(--aic-ink);
+}
+
+.aic-approval-fields {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.aic-approval-fields > div {
+  display: contents;
+}
+
+.aic-approval-fields dt {
+  color: var(--aic-muted);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.aic-approval-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.aic-approval-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.aic-approval-button {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--aic-field-edge);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--aic-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aic-approval-button[data-primary] {
+  border-color: var(--aic-accent);
+  background: var(--aic-accent);
+  color: var(--aic-accent-ink);
+}
+
+.aic-approval-button[data-quiet] {
+  border-color: transparent;
+  color: var(--aic-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.aic-approval-button:hover {
+  border-color: var(--aic-ink);
+}
+
+.aic-approval-button:focus-visible {
+  outline: 2px solid var(--aic-focus);
+  outline-offset: 2px;
+}
+
+.aic-tool-approved {
+  flex: none;
+  color: var(--aic-ink);
+  font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aic-approval {
+    animation: none;
+  }
+}

@@ -1,9 +1,9 @@
 // The one AiConnect client the elements of a page share, so every element follows the same connection
-// to the visitor's AI. The first element on the page creates it, with the site's TensorPass site key and
-// its sign in return page: the element's `site-key` and `sign-in-callback` attributes, or `data-site-key`
-// and `data-sign-in-callback` on the script tag that loads the elements or the loader. Without a key, a
-// visitor without the wallet is offered OpenRouter alone; without a return page, the sign ins come back
-// to the page itself.
+// to the visitor's AI. The first element on the page creates it, with the site's TensorPass site key, its
+// sign in return page and the `devId` of the developer who built the integration: the element's `site-key`,
+// `sign-in-callback` and `dev-id` attributes, or the data attributes of the same names on the script tag that
+// loads the elements or the loader. Without a key, a visitor without the wallet is offered OpenRouter alone;
+// without a return page, the sign ins come back to the page itself.
 
 import { AiConnect } from '@tensorpass/aiconnect';
 
@@ -19,6 +19,7 @@ export function pageClient(element: HTMLElement): AiConnect {
   client ??= new AiConnect({
     siteKey: settingOf(element, 'site-key'),
     signInCallback: settingOf(element, 'sign-in-callback'),
+    devId: settingOf(element, 'dev-id'),
   });
   return client;
 }

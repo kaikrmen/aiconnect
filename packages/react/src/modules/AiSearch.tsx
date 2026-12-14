@@ -29,7 +29,7 @@ import { useModuleHandle } from './parts/useModuleHandle.ts';
 import type { ModuleChat } from './parts/useModuleChat.ts';
 import type { AiModuleProps } from './types.ts';
 
-export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro' | 'persist'>;
+export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
 // account that answers once the visitor's AI is connected.
@@ -48,9 +48,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
           linkAllowed={chat.linkAllowed} attachments={turn.attachments ?? []} />
       ) : <ConnectStep pending compact />}
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? (
-        <AnswerError error={chat.error} onRetry={chat.retry} refusal={chat.refusal} />
-      ) : null}
+      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
       {state.status === 'connected' ? (
         <footer className="aic-search-foot"><AccountBadge live={chat.busy} /></footer>
       ) : null}
@@ -143,7 +141,7 @@ function SearchBar({ bar, input, chat, started, placeholder, analytics, voice }:
 export function AiSearch({ ref, ...props }: AiSearchProps) {
   const { moduleMessages } = useAiConnect();
   // A search answers one question at a time, so it keeps none across pages, even from props spread in for a chat.
-  const chat = useModuleChat({ ...props, persist: undefined });
+  const chat = useModuleChat({ ...props, variant: null });
   const bar = useSearchBar(chat);
   // The search field, which the module's controls hand the focus to when they leave.
   const input = useRef<HTMLInputElement>(null);
@@ -156,7 +154,8 @@ export function AiSearch({ ref, ...props }: AiSearchProps) {
           <SearchBar bar={bar} input={input} chat={chat} started={started} placeholder={props.placeholder}
             analytics={props.analytics} voice={Boolean(props.attachments) && props.attachments?.voice !== false} />
           {started ? (
-            <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults} />
+            <SearchResult chat={chat} toolLabels={props.toolLabels} renderToolResults={props.renderToolResults}
+              approvalDetails={props.approvalDetails} />
           ) : <Suggestions items={props.suggestions} onPick={bar.search} />}
           <ModuleFoot credit={props.credit}>{props.footer}</ModuleFoot>
         </div>

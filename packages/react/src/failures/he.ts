@@ -54,7 +54,8 @@ export const heFailures: FailureMessages = {
     plan_level_not_included: 'המסלול שלכם ב TensorPass אינו כולל את רמת הבינה הזו. עברו למסלול גדול יותר כדי '
       + 'להשתמש בה.',
     account_signed_out: '{account} ניתק אתכם. חברו שוב את הבינה המלאכותית כדי להתחבר.',
-    account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט אצל {account}, או חברו חשבון אחר.',
+    account_no_credit: 'בחשבון {account} שלכם לא נשאר קרדיט. הוסיפו קרדיט בכתובת '
+      + 'https://openrouter.ai/settings/credits, או התנתקו כדי לחבר חשבון אחר.',
     account_limit: '{account} הגיע למגבלת השימוש שלו כרגע. נסו שוב מאוחר יותר.',
     model_unavailable: '{account} לא מציע את המודל שהאתר הזה משתמש בו. חברו חשבון אחר, או נסו שוב מאוחר יותר.',
     provider_refused: '{account} לא הצליח לענות על השאלה הזו. נסו שוב בעוד רגע.',

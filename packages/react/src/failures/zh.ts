@@ -46,7 +46,8 @@ export const zhFailures: FailureMessages = {
     plan_budget_spent: '你的 TensorPass 套餐本月额度已用完。请升级到更大的套餐，或等到下个月。',
     plan_level_not_included: '你的 TensorPass 套餐不包含这个智能等级。请升级到更大的套餐以使用它。',
     account_signed_out: '{account} 已将你退出登录。请重新连接你的 AI 以登录。',
-    account_no_credit: '你的 {account} 账户已没有余额。请在 {account} 充值，或连接其他账户。',
+    account_no_credit: '你的 {account} 账户已没有余额。请在 https://openrouter.ai/settings/credits 充值，或退出登录后'
+      + '连接其他账户。',
     account_limit: '{account} 暂时已达到使用上限。请稍后再试。',
     model_unavailable: '{account} 不提供此网站使用的模型。请连接其他账户，或稍后再试。',
     provider_refused: '{account} 无法回答这个问题。请稍后再试。',

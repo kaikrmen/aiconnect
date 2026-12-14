@@ -214,7 +214,7 @@ With the Web Components, one script tag adds every module to a page, and no buil
   suggestions='["A calm book for tonight", "Something funny"]'></aiconnect-search>
 ```
 
-The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.21 weighs 937 KB on jsDelivr, about 267 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
+The script is `dist/aiconnect-elements.js` of the npm package `@tensorpass/aiconnect-elements`. Load it from jsDelivr as in [Add it to your site](#add-it-to-your-site), or host the file with your site's files. Version 0.1.23 weighs 974 KB on jsDelivr, about 279 KB with gzip. A page with a tight script budget can load `aiconnect-loader.js` first. This file, under 10 KB and about 4 KB with gzip, draws the chat's button and loads the full script when the visitor points at the button or presses it. The [Web Components guide](https://tensorpass.app/docs/modules/web-components) lists every attribute.
 
 A page built with plain JavaScript and a bundler can use `AiConnect` and `runConversation` without React. The [JavaScript quickstart](https://tensorpass.app/docs/quickstart/javascript) shows how to build the connect button and the chat yourself.
 
@@ -233,6 +233,14 @@ npx @tensorpass/aiconnect site-key shop.example
 ```
 
 The Web Components take it as `data-site-key` on their script tag or `site-key` on the element, and the WordPress plugin as its TensorPass site key setting, under Settings, AI Connect. Coding agents get the key from TensorPass's account MCP server at https://plan.tensorpass.app/mcp.
+
+A developer who builds the integration for a client's site writes their own `devId`, the Solana or Bitcoin address their payouts go to. With it, the site earns 2.5 percent of each plan payment of a subscriber it brought, for 2 years from that subscriber's first payment, and the developer 2.5 percent for as long as the site sends that `devId`. Without it, the site earns 5 percent for 12 months. The client sends the `devId` with the TensorPass sign in on the page and with each call to the plan's gateway, and it hands the `devId` to AI Wallet with its status, connect and chats; the wallet sends it beside the site's origin on the plan's sign in and chats. The developer reads what the address earned at https://plan.tensorpass.app/developers:
+
+```ts
+const client = new AiConnect({ siteKey, devId: 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca' });
+```
+
+The Web Components take it as `dev-id` on the element or `data-dev-id` on their script tag, the WordPress plugin as its Developer ID setting, and the Shopify app embed as its Developer ID setting.
 
 Each sign in opens in a popup from the visitor's click, with PKCE and a checked state, and comes back to the site's return page. Give the client a page that does nothing else, so the popup never loads the whole site:
 
@@ -301,7 +309,9 @@ const model = wrapLanguageModel({
 });
 ```
 
-One call takes the same setting as `providerOptions: { openai: { store: false } }`. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get a 400. So do a stored `prompt` on the Responses API and Gemini's `cachedContent`.
+One call takes the same setting as `providerOptions: { openai: { store: false } }`.
+
+Each protocol lists the fields of a request it honours and the fields it ignores. The wallet passes on `temperature`, `top_p`, the token limit and the stop sequences. It ignores the fields that change neither the shape nor the content of the answer, such as `model`, `user`, `metadata` and `store`. It also ignores the sampling, reasoning and safety settings its chat format has no place for: `seed`, `frequency_penalty`, `presence_penalty`, `logit_bias`, `reasoning_effort` and `verbosity` in chat completions, `reasoning` and `truncation` on the Responses API, `thinking` and `top_k` for Anthropic, and Gemini's `safetySettings` and its `seed`, `topK`, penalties and `thinkingConfig`. A request with them is answered on the model's own defaults, with the thinking effort the visitor set in the wallet. Any other field, at the top level or inside Gemini's `generationConfig`, gets a 400 that names it. The wallet stores no conversation, so the `conversation` and `previousResponseId` options of the OpenAI provider get that 400. So do `background`, a stored `prompt` on the Responses API, Gemini's `cachedContent`, `top_logprobs` and answers in audio.
 
 ## WordPress and Shopify
 
@@ -324,6 +334,15 @@ A server of the 2026-07-28 revision may give its tool list a cache lifetime (`ca
 The tool loop of `useAiChat` and `runConversation` calls the tools the model asks for, in order, and sends the results back until the model answers in plain text, for 6 steps by default. When a tool throws, the model receives a `Tool error:` result and the conversation goes on. Your MCP server is reachable without the page, so it should validate each argument and check each result before returning it. The [MCP guide](https://tensorpass.app/docs/guides/mcp-tools) shows how to serve and design your tools.
 
 A site built in GoHighLevel, Webflow, Wix, Squarespace or Framer takes the script and the chat as pasted code, and has no way to serve `/api/mcp` on its own domain. Point `mcp` at a server on another origin. That server answers the browser's preflight with 204, `Access-Control-Allow-Origin` set to the site or to `*`, `POST` as the method, the request headers the preflight names and an `Access-Control-Max-Age`, and it exposes `mcp-session-id`. The client sends `mcp-method` and `mcp-name` since the MCP revision of 28 July 2026, so a fixed list of headers that leaves them out blocks its first request. The MCP specification asks a server to answer 403 to a request whose `Origin` it does not allow. A server behind OAuth also allows `authorization` and exposes `www-authenticate`. The [web components example](examples/web-components) does all this when `ALLOWED_ORIGIN` names the site.
+
+### Let apps find your MCP server
+
+The TensorPass app's browser finds the MCP server of a page it opens, offers its tools to the user's agents, and runs them from the page with the user's approval, so a site that never added the SDK gets an AI that acts on it. A site publishes its server in one of two ways, which the app reads in this order:
+
+1. A `<link rel="mcp" href="/mcp/server-card">` in the page, whose address serves the server's [Server Card](https://github.com/modelcontextprotocol/experimental-ext-server-card).
+2. An AI Catalog at `/.well-known/ai-catalog.json`, the domain wide discovery of MCP Server Cards ([SEP-2127](https://modelcontextprotocol.io/seps/2127-mcp-server-cards), with the status Final on 13 December 2026). Its entry of type `application/mcp-server-card+json` links the card by `url` or holds it in `data`.
+
+The card names the server and lists a `remotes` entry of type `streamable-http` with the endpoint's full address. `discoverMcpServer({ origin, links, fetch })` reads both ways and returns the first endpoint a client can open with nothing to fill in, and `serverOfCard` and `cardEntriesOf` read one document. The [discovery guide](https://tensorpass.app/docs/guides/app-discovery) gives the documents to publish.
 
 ### Images in tool results
 
@@ -372,6 +391,40 @@ This repository is also the `tensorpass` plugin marketplace for Claude Code. Its
 
 From a shell, `claude plugin marketplace add tensorpass/aiconnect` and `claude plugin install aiconnect@tensorpass` do the same. Then ask Claude Code to add an AI chat to your site.
 
+### Tool approval
+
+Tool approval is off until a site passes `approval` to `runConversation`, `useAiChat`, a module or an element. A site that passes nothing keeps today's behaviour, where every tool the model asks for runs at once. The modes follow Claude Code's permission modes:
+
+| Mode | What happens to a call that nothing earlier settled |
+| --- | --- |
+| `ask`, the default once `approval` is set | The chat shows a card with Approve, Decline and "Always approve in this chat". A card left 10 minutes without an answer counts as declined, and Stop ends the conversation while a card waits. |
+| `auto` | One short request to the visitor's own model returns a JSON verdict. A blocked call does not run: the model reads the reason as the tool's result, and the visitor sees "Action blocked" with the reason and "Allow anyway", which runs that exact call once. 3 blocks in a row or 20 in a conversation switch the chat to Ask, an approval on the next card switches it back, and a failed or unreadable verdict counts as a block. |
+| `trust` | The call runs with no card and no classifier, for a site's internal tools. |
+
+Every mode follows the same decision order. A tool the model was not offered is refused. The site's rules come next, `{ tool, when?, effect: 'allow' | 'ask' | 'deny' }`, where the first rule that matches settles the call, `deny` holds in Trust and `ask` shows a card in Auto and Trust. A kind of call the visitor approved for the conversation runs next. A tool whose MCP server annotates it `readOnlyHint: true` runs with no card and no classifier. The mode settles what is left. `McpToolSource` keeps a tool's `title` and `annotations`, and the loop sends the model only the name, the description and the input schema.
+
+```tsx
+import { AiChatPanel } from '@tensorpass/aiconnect-react';
+
+<AiChatPanel
+  system="You help customers of this bookshop."
+  mcp="/api/mcp"
+  approval={{
+    mode: 'auto',
+    rules: [
+      { tool: 'refund_order', effect: 'ask' },
+      { tool: 'place_order', when: (args) => Number(args.total) > 100, effect: 'ask' },
+      { tool: 'delete_*', effect: 'deny' },
+    ],
+  }}
+  approvalDetails={(call) => (call.name === 'place_order' ? <OrderSummary args={call.arguments} /> : undefined)}
+/>
+```
+
+A site declares the actions it always confirms with `ask` rules. A tool flagged sensitive in its own code, as `sensitive: true` or `sensitive: (input) => boolean`, maps onto `{ tool, effect: 'ask' }` or `{ tool, when: sensitive, effect: 'ask' }`. `CONFIRMED_ACTIONS` in `@tensorpass/aiconnect/approval` lists the kinds of action the SDK advises a site to confirm, and the Auto classifier blocks them unless the visitor asked for exactly that call: an action that spends money or creates a charge, one that sends a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. With `approval` set, the SDK also adds a short block to the site's instructions. It tells the model to state in one sentence what it is about to do and why before a call that changes data, to ask which item the visitor means when several match, and to call a declined, expired or blocked action again only when the visitor asks.
+
+The classifier reads what Claude Code's classifier reads: the visitor's messages, the earlier calls whose tools are not read only, the site's `system` prompt, and the proposed call with its tool's description and annotations. The tools' results and the model's own text stay out of it, so text planted in a result cannot argue a call through. It runs on the visitor's account and adds one round trip before each call it judges. `useAiChat` gives each `ToolActivity` an `approval` (`pending`, `approved`, `declined`, `blocked` or `expired`, with the classifier's `reason` for a block), a `decide(answer)` while its card waits and an `allowAnyway()` on a blocked call of the last turn, so a site with its own interface draws the card itself. The Web Components take the mode as `approval="ask"`, `"auto"` or `"trust"`, and a whole policy with rules through the element's `approval` property. The approval runs in the visitor's page, and your MCP server still checks the visitor's rights on each call. The [tool approval guide](https://tensorpass.app/docs/guides/tool-approval) compares these choices with the approval of other agent SDKs.
+
 ## Interface modules
 
 The interface modules are ready made AI interfaces that connect to the visitor's wallet and to your MCP tools.
@@ -399,36 +452,27 @@ While a module takes the whole screen, Back on an Android phone closes it and le
 | `toolLabels` | A plain name per tool, shown while it runs. |
 | `guards` | Your values for the guards: internal names, allowed hosts, the safe answer. |
 | `toolImages` | On unless `false`: the images your tools return reach a model that reads them. The Web Components take `tool-images="false"`. See [Images in tool results](#images-in-tool-results). |
+| `approval` | Tool approval: `'ask'`, `'auto'`, `'trust'` or a policy with rules. Off when left out. See [Tool approval](#tool-approval). |
+| `approvalDetails` | What a call that waits for the visitor will do, drawn from your data. The card shows the call's arguments as labelled fields without it. |
 | `renderToolResults` | Your own cards for a turn's tool results. Its second argument holds every file the visitor added so far. |
 | `credit` | The TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, linked to TensorPass with your host as the source. `{ href }` points the link at your own page. Inside the TensorPass app, where the visitor already is, it is left out. |
 | `footer` | Your own line under the question box, such as a privacy note, drawn before the credit. Nothing is drawn without it. |
 | `attachments` | Images, PDFs and text files the visitor drops, pastes or attaches, and dictation. `{}` takes every kind. |
 | `analytics` | A name for the module's actions in your click analytics. |
-| `persist` | A name to keep the conversation under for the rest of the tab's visit, so the chat of the next page takes it back. The Web Components take `persist="<name>"`. See [Keep a conversation across pages](#keep-a-conversation-across-pages). |
 
 The [modules guide](https://tensorpass.app/docs/modules) documents each form and its opening options.
 
-### Keep a conversation across pages
+### The conversation follows the visitor
 
-On a site where each link loads a new page, such as a WordPress site, a chat starts empty on every page. Give it `persist` with a name, and the conversation follows the visitor from page to page:
+Every chat keeps its conversation for the rest of the tab's visit. On a site where each link loads a new page, such as a WordPress site, the chat of the next page takes the conversation back where the visitor left it.
 
-```html
-<aiconnect-chat variant="popup" mcp="/api/mcp" persist="shop" system="You recommend books from this site's catalog."></aiconnect-chat>
-```
-
-```tsx
-<AiChatPopup system={SYSTEM} mcp="/api/mcp" persist="shop" />
-```
-
-1. The chat keeps the conversation in the tab's `sessionStorage`, under `aiconnect:chat:<name>`, each time an answer ends and as the page goes. An answer still streaming when the visitor leaves is kept as stopped. The record holds the questions, the answers and what your tools returned, so every script of your origin can read it while the tab keeps it.
-2. The next page takes it back once the visitor's AI is connected, under that page's own `system`. A side panel or a popup the visitor left open opens again on a wider screen, and `onOpenChange` gets `{ restored: true }`, as the `aiconnect-toggle` event's `detail` does, so your analytics can tell it from an opening by the visitor. On a phone, where it would cover the new page, it stays closed until the visitor opens it.
-3. The record names the web account that answered, or the wallet. A page whose visitor is connected through another account forgets the conversation in place of sending it to that account.
-4. Chats with the same name on different pages share the conversation. The chats of one page each take a name of their own, and a second chat of a page under a name already taken is reported in the console. The name is read once, as the chat starts; `<aiconnect-chat>` mounts again when its `persist` changes. The search bar keeps none.
-5. The files the visitor attached are kept as their name and size, without their data, and so are the images your tools returned. A failed answer is left out. Past one million characters, the oldest exchanges give way.
-6. The conversation is forgotten when the visitor presses New chat, signs out of a web account or disconnects your site in the wallet, and when the page cannot connect an AI. The browser keeps `sessionStorage` on disk with the tab, so a tab reopened with Ctrl+Shift+T or Cmd+Shift+T, and a browser that restores its last session, take the conversation back.
-7. A site that signs its own visitors out forgets the conversation at that moment, so the next person at that computer does not see the answers of the signed in account: `forgetConversation(name)` from `@tensorpass/aiconnect-react`, or `forget()` on the `<aiconnect-chat>` element. Either one also starts over the chats of the page kept under that name. A page with no chat removes `aiconnect:chat:<name>` from `sessionStorage`. The WordPress plugin adds a hash of the signed in user's ID to the name, so each user of a tab keeps their own conversation.
-
-`useAiChat` takes the same `persist` option and returns `restored`, true once the page took a conversation back. A turn whose answer failed carries `failed: true`.
+1. The chat keeps the conversation in the tab's `sessionStorage` each time an answer ends and as the page goes. An answer still streaming when the visitor leaves is kept as stopped. The record holds the questions, the answers and what your tools returned, so every script of your origin can read it while the tab keeps it.
+2. The key is `aiconnect:chat:<variant>:<hash>`, with the module's form (`inline`, `panel`, `popup` or `page`, and `hook` for `useAiChat`) and a hash of the chat's `system`, both read once as the chat starts. The chat of the next page finds its conversation when it has the same form and the same instructions. Two chats of one page with different forms, or with different instructions, each keep their own. A second chat of a page with the same form and the same instructions keeps none, and the console reports it. The search bar keeps none.
+3. The next page takes the conversation back once the visitor's AI is connected, under that page's own `system`. A side panel or a popup the visitor left open opens again on a wider screen, and `onOpenChange` gets `{ restored: true }`, as the `aiconnect-toggle` event's `detail` does, so your analytics can tell it from an opening by the visitor. On a phone, where it would cover the new page, it stays closed until the visitor opens it.
+4. The record names the web account that answered, or the wallet. A page whose visitor is connected through another account forgets the conversation and sends that account none of it.
+5. The files the visitor attached are kept as their name and size, without their data, and so are the images your tools returned. A failed answer is left out, and an answer the guards blocked is kept as your safe answer. Past one million characters, the oldest exchanges give way.
+6. The conversation is forgotten when the visitor presses New chat, and when a page that was connected during the visit loses the connection: the visitor signs out of a web account or disconnects your site in the wallet. A page that has not connected yet keeps it and takes it back once it connects. A page that loads while the wallet is locked answers `disconnected` until the visitor unlocks it, and an Android phone answers `noWallet` until the TensorPass app answers the page. The browser keeps `sessionStorage` on disk with the tab, so a tab reopened with Ctrl+Shift+T or Cmd+Shift+T, and a browser that restores its last session, take the conversation back.
+`useAiChat` returns `restored`, true once the page took a conversation back. A turn whose answer failed carries `failed: true`.
 
 ## Theming with the `--aic-*` tokens
 
@@ -453,7 +497,7 @@ The connect window and the modules are available in English, French, Hebrew, Ara
 
 ## Failures the visitor reads
 
-Every failure a site shows the visitor says what happened and what to do, in the page's language. The wallet sets a code on each failure it sends a page, and the SDK sets one on each failure of a web account: `WalletRequestError.code`, one of `WALLET_FAILURE_CODES` from `@tensorpass/aiconnect`, such as `plan_inactive`, `account_signed_out`, `account_limit`, `site_daily_limit`, `wallet_locked` or `wallet_stopped`. The modules and `useAiChat().error` word the code with the name of the wallet the visitor uses: AI Wallet with the extension, TensorPass in the app's browser and in a browser the app answers on the same phone. `failureText(error, { account, host, messages })` from `@tensorpass/aiconnect-react` gives the same words to an interface of your own, and the provider's `failureMessages` replaces the built in words of each code. The error's `message` is written for the developer and stays out of the visitor's view; `useAiChat().errorDetail` gives it for the failed answer, such as `The answer ended without any text, with the finish reason stop`, for your logs. A failure without a code, from a wallet older than the codes, is read from its status: 429 as the account's limit, 5xx as the provider out of service, anything else as a general line.
+Every failure a site shows the visitor says what happened and what to do, in the page's language. The wallet sets a code on each failure it sends a page, and the SDK sets one on each failure of a web account: `WalletRequestError.code`, one of `WALLET_FAILURE_CODES` from `@tensorpass/aiconnect`, such as `plan_inactive`, `account_signed_out`, `account_limit`, `site_daily_limit`, `wallet_locked` or `wallet_stopped`. The modules and `useAiChat().error` word the code with the name of the wallet the visitor uses: AI Wallet with the extension, TensorPass in the app's browser and in a browser the app answers on the same phone. `failureText(error, { account, host, messages })` from `@tensorpass/aiconnect-react` gives the same words to an interface of your own, and the provider's `failureMessages` replaces the built in words of each code. The error's `message` is written for the developer and stays out of the visitor's view. `useAiChat().failure` is the last answer's failure, an `AnswerFailure` whose `cause` holds the error the answer failed with, as `Error.cause` does, so your logs read its `message`, such as `The answer ended without any text, with the finish reason stop`, and its `stack`. A failure without a code, from a wallet older than the codes, is read from its status: 429 as the account's limit, 5xx as the provider out of service, anything else as a general line.
 
 ## Supported AI accounts and providers
 

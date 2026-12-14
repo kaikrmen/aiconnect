@@ -46,17 +46,17 @@ export interface WebAccount {
   // Where the visitor deletes a credential that `revoke` cannot end, for an account whose credential keeps
   // working after the sign out.
   keyPage?(credential: WebCredential): Promise<string>;
-  // Where the visitor adds credit, for an account that sells credit: OpenRouter's.
-  creditsPage?: string;
 }
 
 export interface WebAccountContext {
   fetch?: HttpFetch;
 }
 
-// A reply's JSON body, or an empty object for a body that is not JSON.
+// A reply's JSON body, or an empty object for a body that is not a JSON object, such as `null`, a number or
+// an array, so callers can read its fields without checking for one.
 export async function jsonOf(response: Response): Promise<Record<string, unknown>> {
-  return await response.json().catch(() => ({})) as Record<string, unknown>;
+  const body: unknown = await response.json().catch(() => ({}));
+  return typeof body === 'object' && body !== null && !Array.isArray(body) ? body as Record<string, unknown> : {};
 }
 
 // The reason a token endpoint gives, OAuth's `error_description` or the gateway's `error.message`.

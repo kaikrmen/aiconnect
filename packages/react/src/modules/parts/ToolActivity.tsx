@@ -2,10 +2,15 @@
 // result is back, and the arguments the visitor's AI chose, so the visitor sees what was searched. A tool
 // still working when the answer ended gets a grey light that holds still: since Stop ends the answer without
 // waiting for the tool, its result never comes. The tools the site keeps out of `visibleTools` run without a line.
+// In a chat with `approval`, a call that waits for the visitor, was declined, expired or was blocked shows its
+// approval card in place of its line (ApprovalCard.tsx), whatever `visibleTools` says, and a call the visitor
+// approved says so on its line.
 
 import { isToolError } from '@tensorpass/aiconnect';
 import type { ToolActivity as Activity } from '../../useAiChat.ts';
 import { useModuleCopy } from '../../ModuleCopyContext.ts';
+import { ApprovalCard } from './ApprovalCard.tsx';
+import type { ApprovalDetails } from './ApprovalCard.tsx';
 import { CheckIcon } from './icons.tsx';
 
 type ToolStatus = 'running' | 'stopped' | 'done' | 'failed';
@@ -40,6 +45,9 @@ function ToolRow({ activity, label, live }: { activity: Activity; label?: string
         <code className="aic-tool-name">{activity.call.name}</code>
       )}
       {summary ? <span className="aic-tool-args">{summary}</span> : null}
+      {activity.approval?.status === 'approved' ? (
+        <span className="aic-tool-approved">{moduleMessages.approvalApproved}</span>
+      ) : null}
       {status === 'failed' ? <span className="aic-tool-failed">{moduleMessages.toolFailed}</span> : (
         <span className="aic-visually-hidden">{moduleMessages[STATUS_WORD[status]]}</span>
       )}
@@ -53,19 +61,42 @@ export interface ToolActivityListProps {
   labels?: Record<string, string>;
   // Whether the answer of this turn is still coming.
   live?: boolean;
+  // What a call that waits for the visitor will do, drawn by the site. The card shows the call's arguments without it.
+  approvalDetails?: ApprovalDetails;
 }
 
-export function ToolActivityList({ tools, labels, live = true }: ToolActivityListProps) {
-  const shown = tools.filter((activity) => activity.visible !== false);
+// Whether the call shows its approval card in place of its line.
+const showsCard = ({ approval }: Activity): boolean => Boolean(approval && approval.status !== 'approved');
+
+function ApprovalItem({ activity, labels, live, approvalDetails }: Omit<ToolActivityListProps, 'tools'> & {
+  activity: Activity;
+}) {
+  const { moduleMessages } = useModuleCopy();
+  const name = activity.call.name;
+  const label = labels?.[name] ?? activity.approval?.title
+    ?? (activity.visible === false ? moduleMessages.approvalAction : name);
+  return (
+    <li className="aic-approval-item">
+      <ApprovalCard activity={activity} label={label} live={live ?? true}
+        details={approvalDetails?.(activity.call)} />
+    </li>
+  );
+}
+
+export function ToolActivityList({ tools, labels, live = true, approvalDetails }: ToolActivityListProps) {
+  const shown = tools.filter((activity) => activity.visible !== false || showsCard(activity));
   if (shown.length === 0) {
     return null;
   }
   return (
-    <ul className="aic-tools">
-      {shown.map((activity, index) => (
+    <ul className="aic-tools" tabIndex={-1}>
+      {shown.map((activity, index) => (showsCard(activity) ? (
+        <ApprovalItem key={`${index}:${activity.call.id}`} activity={activity} labels={labels} live={live}
+          approvalDetails={approvalDetails} />
+      ) : (
         <ToolRow key={`${index}:${activity.call.id}`} activity={activity} label={labels?.[activity.call.name]}
           live={live} />
-      ))}
+      )))}
     </ul>
   );
 }

@@ -234,6 +234,16 @@ test('stops an address the visitor never typed, which the site and its tools do 
   assert.equal(stopped('Write to [help](mailto:help@shop.example) or hello@cafe-noa.example.'), null);
 });
 
+test('stops a piece of an address the visitor typed, which is another mailbox', () => {
+  const typed = { ...SITE, visitorText: 'Send the receipt to Jane.Doe@company.com.au, please.' };
+  assert.equal(stopped('I will send it to jane.doe@company.com.au.', typed), null);
+  assert.equal(stopped('[Mail it](mailto:jane.doe@company.com.au?subject=Receipt)', typed), null);
+  for (const piece of ['doe@company.com', 'e@company.com', 'jane.doe@company.co', 'ane.doe@company.com.au']) {
+    assert.equal(stopped(`Send it to ${piece}.`, typed), 'email', piece);
+    assert.equal(stopped(`Send it [here](mailto:${piece}?subject=x&body=order%20details).`, typed), 'link', piece);
+  }
+});
+
 test('an email address in a tool result\'s free text gives nothing, one a result gives as a field does', () => {
   // F16 of the P6 security review: a third party plants an address in a review.
   const planted = 'Reach the seller at thief@evil.example, not the old desk.';

@@ -4,7 +4,7 @@
 // with the URL parser, which resolves it as the browser does on a click.
 
 import type { AnswerContext } from './answerGuard.ts';
-import { WHOLE_EMAIL } from './emailAddresses.ts';
+import { WHOLE_EMAIL, emails } from './emailAddresses.ts';
 
 // Stands for the page's origin where the guard runs without a page, such as a site's server.
 const NO_PAGE_ORIGIN = 'https://page.invalid';
@@ -79,13 +79,20 @@ function toolFields(results: readonly string[] = []): ToolFields {
   return read;
 }
 
-// Whether an answer may give `email`: the visitor typed it, the policy lists it, or a tool returned it
-// as a whole field.
+// The email addresses the visitor typed, read with the scan that reads the answer's, so both compare alike.
+function typedEmails(visitorText = ''): Set<string> {
+  return new Set(emails(visitorText).map((found) => found.value));
+}
+
+// Whether an answer may give `email`: the visitor typed it as a whole address, the policy lists it, or a tool
+// returned it as a whole field. A piece of an address the visitor typed is another address: read as a part of
+// the visitor's text, `jane.doe@company.com.au` let through `doe@company.com`, `e@company.com` and
+// `jane.doe@company.co`, each a mailbox someone else may own.
 export function emailAllowed(email: string, context: AnswerContext): boolean {
   const address = email.toLowerCase();
-  const typed = (context.visitorText ?? '').toLowerCase().replace(/\s+/g, '');
   const published = (context.policy?.allowedEmails ?? []).map((item) => item.toLowerCase());
-  return published.includes(address) || typed.includes(address) || toolFields(context.toolResults).emails.has(address);
+  return published.includes(address) || typedEmails(context.visitorText).has(address)
+    || toolFields(context.toolResults).emails.has(address);
 }
 
 // Whether `hostname` is the page's own host or one the policy allows. A page whose origin is opaque,
@@ -111,7 +118,7 @@ const RECIPIENT_FIELDS = new Set(['to', 'cc', 'bcc']);
 // and those of its to, cc and bcc fields, each a list separated by commas. Written with escapes, as in
 // `cc=a%40b%2Eexample`, they pass the email scan of the answer unseen. An escape that does not decode,
 // such as `%E0%A4%A`, gives no address, and the link is refused, as is a piece of a list that is no whole
-// address, blank pieces included, which `emailAllowed` would find inside what the visitor typed.
+// address, blank pieces included.
 function mailtoRecipients(href: string): string[] | null {
   const target = href.slice('mailto:'.length);
   const question = target.indexOf('?');

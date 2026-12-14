@@ -7,6 +7,13 @@
 // keeps in memory the text of the messages it answered, the last 256 it wrote or read, and reads a
 // reference as the assistant message it names. Nothing is written to storage, so a chat restored
 // after a reload names messages the fetch never saw: the site sets `store: false` for those.
+// HONOURED lists the top level fields the reader takes into the request, `include` with a check of its value. IGNORED
+// lists the fields it leaves out: those that change neither the shape nor the content of the answer, and `reasoning`
+// and `truncation`, which tune how the model reasons and how much of a long input it reads, with settings the
+// wallet's chat format has no place for. The `verbosity` inside `text` is left out for the same reason. Any other
+// field gets a 400 that names it, a field OpenAI adds later too, until someone adds it to one of the lists. Among
+// them are `previous_response_id`, `conversation` and `prompt`, which name what OpenAI stores and the wallet keeps
+// none of, and `background`, which asks OpenAI to keep the answer for a later call.
 
 import { textOf } from '../chatContent.ts';
 import type {
@@ -17,10 +24,10 @@ import type { WalletRequestError } from '../walletProvider.ts';
 import type { EventWriter } from './eventStream.ts';
 import type { WalletAnswer } from './walletAnswer.ts';
 import {
-  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, objectList, requestToolArguments, toolNameOf,
-  toolResultContent, unsupported, userContent,
+  EMPTY_PARAMETERS, LOGPROBS, allowedToolUse, errorType, filePart, objectList, refuseUnlistedFields,
+  requestToolArguments, toolNameOf, toolResultContent, unsupported, userContent,
 } from './wireProtocol.ts';
-import type { AnswerContext, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
+import type { AnswerContext, RequestFields, StreamError, ToolUse, WireProtocol, WireRequest } from './wireProtocol.ts';
 
 interface InputPart {
   type: string;
@@ -65,12 +72,27 @@ interface ResponsesBody {
   temperature?: number;
   top_p?: number;
   parallel_tool_calls?: boolean;
-  previous_response_id?: string;
-  conversation?: string | { id: string } | null;
-  prompt?: { id: string } | null;
   include?: string[];
   stream?: boolean;
 }
+
+// The fields of the Responses reference (https://platform.openai.com/docs/api-reference/responses/create) the reader
+// takes.
+const HONOURED = new Set([
+  'input', 'instructions', 'tools', 'tool_choice', 'parallel_tool_calls', 'text', 'max_output_tokens', 'temperature',
+  'top_p', 'stream', 'include',
+]);
+
+// The model is the one the visitor picked for the site in the wallet. The next fields name, store, cache or bill the
+// request on OpenAI's side, pad the stream's events, or cap the calls of built-in tools, which the reader refuses.
+// `reasoning` sets the reasoning effort and its summary, and `truncation` lets OpenAI drop the middle of an input too
+// long for the model: the model answers on the thinking effort the visitor set in the wallet and reads the whole input.
+const IGNORED = new Set([
+  'model', 'user', 'safety_identifier', 'metadata', 'store', 'service_tier', 'prompt_cache_key',
+  'prompt_cache_retention', 'prompt_cache_options', 'stream_options', 'max_tool_calls', 'reasoning', 'truncation',
+]);
+
+const FIELDS: RequestFields = { honoured: HONOURED, ignored: IGNORED };
 
 const ANSWERED_MESSAGES = 256;
 
@@ -266,32 +288,17 @@ function readFormat(format: NonNullable<ResponsesBody['text']>['format']): Respo
   return { type: 'json', name: format.name, schema: format.schema, strict: format.strict };
 }
 
-// Each option names something OpenAI stores: a conversation or a prompt. With `conversation` the AI SDK leaves out
-// every earlier answer that has an id, and with `prompt` the request leaves out the prompt's instructions. The wallet
-// stores none, so the request would reach the model without them.
-function refuseStoredState(body: ResponsesBody): void {
-  if (body.previous_response_id) {
-    throw unsupported('previous_response_id: send the whole conversation, AI Wallet keeps none');
-  }
-  if (body.conversation) {
-    throw unsupported('conversation: send the whole conversation, AI Wallet keeps none');
-  }
-  if (body.prompt) {
-    throw unsupported('prompt: send the prompt\'s instructions and messages in the request, AI Wallet keeps no prompt');
-  }
-}
-
-// The fields the wallet cannot honour, each refused with a 400 where the answer would come back without what it asks.
-function refuseUntakenFields(body: ResponsesBody): void {
-  refuseStoredState(body);
-  if (body.include?.includes('message.output_text.logprobs')) {
+// The single check of a request's fields. The check of a value comes first, since its message says what is missing.
+function refuseUntakenFields(raw: Record<string, unknown>): void {
+  if ((raw as ResponsesBody).include?.includes('message.output_text.logprobs')) {
     throw unsupported(LOGPROBS);
   }
+  refuseUnlistedFields(raw, FIELDS);
 }
 
 function read(raw: Record<string, unknown>, answered: AnsweredMessages): WireRequest {
+  refuseUntakenFields(raw);
   const body = raw as ResponsesBody;
-  refuseUntakenFields(body);
   const { tools, toolChoice } = readToolUse(body);
   return {
     request: {

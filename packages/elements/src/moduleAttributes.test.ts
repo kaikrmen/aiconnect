@@ -1,10 +1,10 @@
 // The element attributes read into module props: the guards attribute keeps a policy of every GuardPolicy
 // field and drops one whose field is unknown or of the wrong shape, tool-images="false" keeps the tools' images
-// from the model, and persist names the conversation a chat keeps across pages.
+// from the model, and approval takes a mode, with Ask for the attribute alone and for a value it does not know.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { moduleProps, persistOf } from './moduleAttributes.ts';
+import { elementProps, moduleProps } from './moduleAttributes.ts';
 
 function fakeElement(attributes: Record<string, string>): HTMLElement {
   return {
@@ -54,9 +54,23 @@ test('tool-images="false" keeps the tools\' images from the model, and any other
   assert.equal(error.mock.callCount(), 1);
 });
 
-test('persist names the conversation a chat keeps across pages, and an empty one keeps none', () => {
-  assert.equal(persistOf(fakeElement({ persist: 'shop' })), 'shop');
-  assert.equal(persistOf(fakeElement({ persist: '  shop ' })), 'shop');
-  assert.equal(persistOf(fakeElement({ persist: '' })), undefined);
-  assert.equal(persistOf(fakeElement({})), undefined);
+test('the approval attribute takes ask, auto or trust, and Ask alone or for a value it does not know', (t) => {
+  const error = t.mock.method(console, 'error', () => undefined);
+  const approvalOf = (value?: string) => moduleProps(fakeElement(value === undefined ? {} : { approval: value }))
+    .approval;
+  assert.equal(approvalOf(), undefined, 'approval stays off without the attribute');
+  assert.equal(approvalOf('ask'), 'ask');
+  assert.equal(approvalOf('auto'), 'auto');
+  assert.equal(approvalOf(' trust '), 'trust');
+  assert.equal(approvalOf(''), 'ask');
+  assert.equal(error.mock.callCount(), 0);
+  assert.equal(approvalOf('Auto mode'), 'ask');
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test('the approval property gives a whole policy and wins over the attribute\'s mode', () => {
+  const policy = { mode: 'auto' as const, rules: [{ tool: 'refund_*', when: () => true, effect: 'ask' as const }] };
+  assert.equal(elementProps(fakeElement({ approval: 'trust' }), { approval: policy }).approval, policy);
+  assert.equal(elementProps(fakeElement({ approval: 'trust' }), {}).approval, 'trust');
+  assert.equal(elementProps(fakeElement({}), {}).approval, undefined);
 });

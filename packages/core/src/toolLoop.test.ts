@@ -39,6 +39,20 @@ test('runs requested tools and returns the final answer', async () => {
   assert.equal(session.requests[1].messages.at(-1)?.role, 'tool');
 });
 
+test('the model is sent a tool\'s name, description and input schema, without its title and annotations', async () => {
+  const inputSchema = { type: 'object', properties: { q: { type: 'string' } } };
+  const annotated: ToolSource = {
+    ...tools,
+    listTools: async () => [{
+      name: 'search', title: 'Search the shelves', description: 'Search', inputSchema,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    }],
+  };
+  const session = scriptedSession([{ role: 'assistant', content: 'Try Piranesi.' }]);
+  await runConversation({ session, tools: annotated, messages: [{ role: 'user', content: 'a calm book' }] });
+  assert.deepEqual(session.requests[0].tools, [{ name: 'search', description: 'Search', inputSchema }]);
+});
+
 test('a failing tool becomes a tool error the model can read', async () => {
   const failing: ToolSource = { ...tools, callTool: async () => { throw new Error('down'); } };
   const session = scriptedSession([

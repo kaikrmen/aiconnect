@@ -1,24 +1,31 @@
-// What `useAiChat` does with a conversation the site keeps under a `persist` name (savedConversation.ts): the name,
-// read once; taking back what an earlier page kept once the page knows which AI answers it; keeping the conversation
-// each time an answer ends and as the page goes; and starting the chat over when the site forgets it.
+// What `useAiChat` does with the conversation every chat keeps for the rest of the tab's visit
+// (savedConversation.ts): the key, read once as the chat starts; taking back what an earlier page kept once an AI
+// answers the page; keeping the conversation each time an answer ends and as the page goes; and forgetting it when the
+// page loses the AI it had.
+//
+// A page forgets the conversation only once it was connected during this visit and then lost the connection, as when
+// the visitor signs out of a web account or disconnects the site in the wallet. A page that has not connected yet keeps
+// it, whatever it answers until then: a locked wallet answers `disconnected` until the visitor unlocks it, and an
+// Android phone answers `noWallet` until the TensorPass app answers the page. New chat forgets it too.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import { createChatGuard } from '@tensorpass/aiconnect';
 import type { AiConnect, ChatGuard, ChatMessage, ConnectionState, GuardPolicy } from '@tensorpass/aiconnect';
 import {
-  belongsTo, claimConversation, forgetSaved, keptConversation, readConversation, writeConversation,
+  belongsTo, claimConversation, conversationKey, forgetSaved, keptConversation, readConversation, writeConversation,
 } from './savedConversation.ts';
-import type { SavedConversation } from './savedConversation.ts';
+import type { ChatVariant, SavedConversation } from './savedConversation.ts';
 import type { ChatTurn } from './useAiChat.ts';
 
-// The states in which no AI answers the page: the visitor disconnected the site in the wallet, signed out of the
-// web account, or has neither. A conversation an earlier page kept is forgotten there.
-const UNCONNECTED = new Set<ConnectionState['status']>(['disconnected', 'noWallet']);
+// The states of a page that lost the AI it had: no wallet and no web account, or a wallet that does not connect the
+// site. They forget the conversation only after the page was connected.
+const LOST = new Set<ConnectionState['status']>(['noWallet', 'disconnected']);
 
 // What keeping a conversation reads from the hook and writes back into it.
 export interface KeptChat {
-  name?: string;
+  // The key the conversation is kept under, or null for a chat that keeps none, as the search bar.
+  key: string | null;
   client: AiConnect;
   system: string;
   guards?: GuardPolicy;
@@ -27,22 +34,20 @@ export interface KeptChat {
   setGuard: Dispatch<SetStateAction<ChatGuard | null>>;
   setTurns: Dispatch<SetStateAction<ChatTurn[]>>;
   running: { turns: ChatTurn[]; busy: boolean };
-  // Starts the chat over, as New chat does.
-  reset: () => void;
 }
 
-// The name the chat keeps its conversation under, read once, as the chat starts: a chat whose name changed would
-// write one conversation under another's name. A site moves a chat to another name by mounting it again, as the Web
-// Components do when `persist` changes.
-export function useConversationName(persist?: string): string | undefined {
-  const [name] = useState(persist);
-  useEffect(() => {
-    if (persist !== name) {
-      console.error(`A chat keeps its conversation under the persist name it started with, "${name ?? ''}", not `
-        + `"${persist ?? ''}". Mount the chat again, with a new key, to keep it under another name.`);
-    }
-  }, [persist, name]);
-  return name;
+// What the page knows of its conversation: whether it was connected during this visit, and whether this chat holds
+// the conversation's key on the page.
+interface KeptProgress {
+  connectedRef: RefObject<boolean>;
+  ownsRef: RefObject<boolean>;
+}
+
+// The key the chat keeps its conversation under, read once as the chat starts, as its instructions are: a chat whose
+// key changed would write one conversation under another's key. A null variant keeps none.
+export function useConversationKey(variant: ChatVariant | null, system: string): string | null {
+  const [key] = useState(() => (variant ? conversationKey({ variant, system }) : null));
+  return key;
 }
 
 // Puts a kept conversation back, before any question this page already sent, under this page's instructions. Its
@@ -60,49 +65,50 @@ function putBack(saved: SavedConversation, kept: KeptChat): void {
 
 // Keeps the conversation with the account that answers it. A page no AI answers keeps nothing, so a conversation
 // forgotten as the visitor disconnected is not written back as the page goes.
-function save(name: string, kept: KeptChat): void {
+function save(key: string, kept: KeptChat): void {
   const { state } = kept.client;
   if (state.status !== 'connected') {
     return;
   }
-  const open = readConversation(name)?.open ?? false;
+  const open = readConversation(key)?.open ?? false;
   const conversation = keptConversation({ ...kept.running, transcript: kept.transcript.current });
-  writeConversation(name, { ...conversation, open, account: state.account ?? null });
+  writeConversation(key, { ...conversation, open, account: state.account ?? null });
 }
 
-// Takes back what an earlier page kept under `name`, when the account that answers this page answered it. A
+// Takes back what an earlier page kept under `key`, when the account that answers this page answered it. A
 // conversation of another account is forgotten, since its questions and its tools' results belong to that account.
-function takeBack(name: string, state: Extract<ConnectionState, { status: 'connected' }>, kept: KeptChat): boolean {
-  const saved = readConversation(name);
+function takeBack(key: string, state: Extract<ConnectionState, { status: 'connected' }>, kept: KeptChat): boolean {
+  const saved = readConversation(key);
   if (!saved) {
     return false;
   }
   if (!belongsTo(saved, state.account ?? null)) {
-    forgetSaved(name);
+    forgetSaved(key);
     return false;
   }
   putBack(saved, kept);
   return true;
 }
 
-// Once the page knows an AI answers it, takes back what an earlier page kept, and forgets it whenever no AI answers.
-// A wallet that is locked or failed waits for the visitor. `settled` turns true from then on.
-function useTakeBack(
-  name: string | undefined, client: AiConnect, latest: RefObject<KeptChat>, settled: RefObject<boolean>,
-) {
+// Claims the key for this chat of the page, takes back what an earlier page kept the first time the page connects,
+// and forgets it when a page that was connected loses its AI (`LOST`). A wallet that is locked or failed, and a page
+// that has not connected yet, keep it.
+function useTakeBack(key: string | null, client: AiConnect, latest: RefObject<KeptChat>,
+  { connectedRef, ownsRef }: KeptProgress) {
   const [restored, setRestored] = useState(false);
   useEffect(() => {
-    if (!name) {
+    const release = key ? claimConversation(key) : null;
+    ownsRef.current = release !== null;
+    if (!key || !release) {
       return undefined;
     }
     let live = true;
     const follow = (state: ConnectionState) => {
-      if (UNCONNECTED.has(state.status)) {
-        forgetSaved(name);
-        settled.current = true;
-      } else if (state.status === 'connected' && !settled.current) {
-        settled.current = true;
-        setRestored(takeBack(name, state, latest.current));
+      if (state.status === 'connected' && !connectedRef.current) {
+        connectedRef.current = true;
+        setRestored(takeBack(key, state, latest.current));
+      } else if (connectedRef.current && LOST.has(state.status)) {
+        forgetSaved(key);
       }
     };
     void client.settledState().then((state) => live && follow(state));
@@ -110,44 +116,47 @@ function useTakeBack(
     return () => {
       live = false;
       unsubscribe();
+      release();
     };
-  }, [client, name, latest, settled]);
+  }, [client, key, latest, connectedRef, ownsRef]);
   return restored;
 }
 
 // Keeps the conversation each time an answer ends and as the page goes, once the page took back what an earlier
 // page kept: the empty conversation a page opens with replaces nothing.
-function useSaving(
-  name: string | undefined, { turns, busy }: KeptChat['running'], latest: RefObject<KeptChat>,
-  settled: RefObject<boolean>,
-) {
+function useSaving(key: string | null, { turns, busy }: KeptChat['running'], latest: RefObject<KeptChat>,
+  { connectedRef, ownsRef }: KeptProgress) {
   useEffect(() => {
-    if (name && settled.current && !busy) {
-      save(name, latest.current);
+    if (key && connectedRef.current && ownsRef.current && !busy) {
+      save(key, latest.current);
     }
-  }, [name, turns, busy, latest, settled]);
+  }, [key, turns, busy, latest, connectedRef, ownsRef]);
   useEffect(() => {
-    if (!name || typeof window === 'undefined') {
+    if (!key || typeof window === 'undefined') {
       return undefined;
     }
-    const onHide = () => settled.current && save(name, latest.current);
+    const onHide = () => connectedRef.current && ownsRef.current && save(key, latest.current);
     window.addEventListener('pagehide', onHide);
     return () => window.removeEventListener('pagehide', onHide);
-  }, [name, latest, settled]);
+  }, [key, latest, connectedRef, ownsRef]);
 }
 
-// Keeps the conversation under the chat's name, and claims the name for this chat of the page, which starts over
-// when the site forgets the conversation (`forgetConversation`). Returns whether the page took a kept conversation
-// back, for a module to open again where the visitor left it.
-export function useKeptConversation(kept: KeptChat): boolean {
-  const { name } = kept;
-  const settled = useRef(false);
+// Keeps the conversation under the chat's key. Returns whether the page took a kept conversation back, for a module
+// to open again where the visitor left it, and `forget`, which New chat calls.
+export function useKeptConversation(kept: KeptChat): { restored: boolean; forget: () => void } {
+  const { key } = kept;
+  const connectedRef = useRef(false);
+  const ownsRef = useRef(false);
   const latest = useRef(kept);
   useEffect(() => {
     latest.current = kept;
   });
-  useEffect(() => (name ? claimConversation(name, () => latest.current.reset()) : undefined), [name]);
-  const restored = useTakeBack(name, kept.client, latest, settled);
-  useSaving(name, kept.running, latest, settled);
-  return restored;
+  const restored = useTakeBack(key, kept.client, latest, { connectedRef, ownsRef });
+  useSaving(key, kept.running, latest, { connectedRef, ownsRef });
+  const forget = useCallback(() => {
+    if (key && ownsRef.current) {
+      forgetSaved(key);
+    }
+  }, [key]);
+  return { restored, forget };
 }

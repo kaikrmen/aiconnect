@@ -1,8 +1,8 @@
-// The playground's own bar above the shop: which form, language and theme the page shows, and a
-// link to the same modules as Web Components on a plain HTML page.
+// The playground's own bar above the shop: which form, language, theme and mode of tool approval the page shows, and
+// a link to the same modules as Web Components on a plain HTML page.
 
 import { SegmentedControl } from '../SegmentedControl.tsx';
-import { FORMS, LANGUAGES, THEMES } from './playgroundSettings.ts';
+import { APPROVAL_MODES, FORMS, LANGUAGES, THEMES } from './playgroundSettings.ts';
 import type { PlaygroundSettings } from './playgroundSettings.ts';
 
 export interface PlaygroundBarProps {
@@ -18,6 +18,8 @@ export function PlaygroundBar({ settings, onChange }: PlaygroundBarProps) {
         onChange={(lang) => onChange({ lang })} />
       <SegmentedControl label="Theme" options={THEMES} value={settings.theme}
         onChange={(theme) => onChange({ theme })} />
+      <SegmentedControl label="Approval" options={APPROVAL_MODES} value={settings.approval}
+        onChange={(approval) => onChange({ approval })} />
       <a className="playground-link" href="/elements.html">Web Components page</a>
     </div>
   );

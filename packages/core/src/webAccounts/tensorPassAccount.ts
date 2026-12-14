@@ -9,17 +9,24 @@
 // renewal runs under a lock the tabs share and reads the store again first: another tab may have renewed.
 // It reads the store once more when the gateway answers, since a sign in saves without the lock.
 // A renewal the gateway limits, or one the page cannot send, keeps the credential and fails with its code.
+//
+// A site built by a developer of the Partner Program carries the developer's `devId`, their Solana or Bitcoin
+// payout address. The sign in sends it as `dev_id`, so a new account keeps it beside the site, and every call to
+// the gateway sends it in `X-TensorPass-Dev-Id`, so the gateway sees that the site still carries it. The gateway
+// checks the address and pays the developer their share of the subscribers the site brought.
 
 import type { WalletFailureCode } from '../failures.ts';
 import { WalletRequestError } from '../walletProvider.ts';
 import type { SignedOut, WebAccount, WebAccountContext } from './webAccount.ts';
 import { jsonOf, replyMessage, WEB_ACCOUNT_NAMES } from './webAccount.ts';
-import { bearerOf, unreachable, webSession } from './openAiCompatibleSession.ts';
+import { bearerOf, reaching, webSession } from './openAiCompatibleSession.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { planAccess } from './tensorPassPlan.ts';
 import type { TensorPassCredential, WebAccountStore } from './webAccountStore.ts';
 
 export const PLAN_GATEWAY = 'https://plan.tensorpass.app';
+// The header that carries the developer's `devId` on each call to the gateway.
+export const DEV_ID_HEADER = 'X-TensorPass-Dev-Id';
 export type PlanLevel = 'quick' | 'smart' | 'expert';
 const NAME = WEB_ACCOUNT_NAMES.tensorpass;
 // A token this close to its end is renewed before the call.
@@ -30,6 +37,7 @@ export interface TensorPassOptions extends WebAccountContext {
   gateway: string;
   siteKey: string;
   level: PlanLevel;
+  devId?: string;
 }
 
 interface TokenEndpoint {
@@ -98,15 +106,10 @@ function renewer(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOut: S
     if (!held || (held.accessToken !== stale && held.expiresAt - RENEW_BEFORE_MS > Date.now())) {
       return held;
     }
-    let response: Response;
-    try {
-      response = await postForm(endpoint, '/oauth/token', {
-        grant_type: 'refresh_token', refresh_token: held.refreshToken,
-      });
-    } catch (failure) {
-      // A renewal the page could not send leaves the credential as it was, and fails as a chat call does.
-      throw unreachable(NAME, failure);
-    }
+    // A renewal the page could not send leaves the credential as it was, and fails as a chat call does.
+    const response = await postForm(endpoint, '/oauth/token', {
+      grant_type: 'refresh_token', refresh_token: held.refreshToken,
+    });
     if (response.status === 400 || response.status === 401) {
       if (replaced(store, held)) {
         return heldIn(store);
@@ -137,9 +140,11 @@ function tokenReader(endpoint: TokenEndpoint, store: WebAccountStore, onSignedOu
 }
 
 export function tensorPassAccount(options: TensorPassOptions): WebAccount {
-  // The browser's fetch called as a method of another object throws, so it is wrapped.
-  const send: HttpFetch = options.fetch ?? ((input, init) => fetch(input, init));
+  // The browser's fetch called as a method of another object throws, so it is wrapped. Every call to the
+  // gateway outside the chat goes through `send`, so one the page cannot send fails as a chat call does.
+  const send = reaching(NAME, options.fetch ?? ((input, init) => fetch(input, init)));
   const endpoint = { url: options.gateway, siteKey: options.siteKey, send };
+  const devHeaders: Record<string, string> = options.devId ? { [DEV_ID_HEADER]: options.devId } : {};
   return {
     id: 'tensorpass',
     name: NAME,
@@ -148,7 +153,7 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
       const url = new URL(`${options.gateway}/signin`);
       url.search = new URLSearchParams({
         response_type: 'code', client_id: options.siteKey, redirect_uri: redirectUri, code_challenge: challenge,
-        code_challenge_method: 'S256', state,
+        code_challenge_method: 'S256', state, ...(options.devId ? { dev_id: options.devId } : {}),
       }).toString();
       return url.toString();
     },
@@ -164,6 +169,7 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
         providerName: NAME,
         model: options.level,
         endpoint: `${options.gateway}/v1/chat/completions`,
+        headers: devHeaders,
         fetch: options.fetch,
         credential: token.current,
         renew: token.renewed,
@@ -172,7 +178,9 @@ export function tensorPassAccount(options: TensorPassOptions): WebAccount {
     },
     plan(store, onSignedOut) {
       const token = tokenReader(endpoint, store, onSignedOut);
-      return planAccess({ gateway: options.gateway, send, bearer: async () => bearerOf(await token.current()) });
+      return planAccess({
+        gateway: options.gateway, send, bearer: async () => ({ ...devHeaders, ...bearerOf(await token.current()) }),
+      });
     },
     async revoke(credential) {
       if (credential.account === 'tensorpass') {

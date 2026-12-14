@@ -11,11 +11,10 @@
 // `fetch` lets the AI SDK a site already uses answer through the same connection.
 
 import type { ConnectedState, ConnectionState } from './connectionState.ts';
-import type { Dictation } from './dictation.ts';
 import { failureCodeOf } from './failures.ts';
-import type { ChatRequest, ChatResponse, ProviderSession, WalletLink } from './types.ts';
+import type { WalletLink } from './types.ts';
 import { findWallet, presentWallet, walletHostOf, WalletRequestError } from './walletProvider.ts';
-import type { ChatEvent, WalletChatParams, WalletHost, WalletProvider, WalletRefusal } from './walletProvider.ts';
+import type { WalletHost, WalletLinkParams, WalletProvider, WalletRefusal } from './walletProvider.ts';
 import { visitorBrowser, walletInstallUrl } from './visitorBrowser.ts';
 import type { VisitorBrowser } from './visitorBrowser.ts';
 import { WebAccountSource } from './webAccounts/webAccountSource.ts';
@@ -28,6 +27,7 @@ import { localConnection } from './localConnection/localConnection.ts';
 import { untilStopped } from './untilStopped.ts';
 import { visitorWalletRoute } from './walletRoute.ts';
 import type { WalletRoute } from './walletRoute.ts';
+import { walletDictation, walletSession } from './walletSession.ts';
 import { createWalletFetch } from './wireProtocols/walletFetch.ts';
 import type { WalletFetch } from './wireProtocols/walletFetch.ts';
 
@@ -75,36 +75,6 @@ function connectError(error: unknown): ConnectionState {
     ...(REFUSALS.has(reason) ? { reason: reason as WalletRefusal } : {}),
     ...(code ? { code } : {}),
   };
-}
-
-// Hands each event the wallet streams to the request's hook for it.
-function chatListener(request: ChatRequest): (event: ChatEvent) => void {
-  return (event) => {
-    if (event.kind === 'start') {
-      request.onStart?.({ providerName: event.providerName, model: event.model });
-    } else {
-      request.onText?.(event.delta);
-    }
-  };
-}
-
-function walletSession(wallet: WalletProvider, link: Extract<WalletLink, { connected: true }>): ProviderSession {
-  return {
-    providerId: 'aiwallet',
-    model: link.model ?? '',
-    chat: async (request) => {
-      const params: WalletChatParams = { messages: request.messages, tools: request.tools, options: request.options };
-      return (await wallet.request('chat', params, chatListener(request), request.signal)) as ChatResponse;
-    },
-  };
-}
-
-// The wallet's dictation for the account that answers, when the account has a transcription service.
-function walletDictation(wallet: WalletProvider, link: Extract<WalletLink, { connected: true }>): Dictation | null {
-  if (!wallet.dictate || !link.dictation || link.dictation === 'none') {
-    return null;
-  }
-  return { mode: link.dictation, start: wallet.dictate.bind(wallet) };
 }
 
 export class AiConnect {
@@ -188,9 +158,14 @@ export class AiConnect {
   private carried = '';
   private carriedTaken = false;
   private readonly draftListeners = new Set<(question: string) => void>();
+  // The developer's payout address the site carries, which the wallet's status, connect and chats send on.
+  private readonly devId: string | undefined;
+  private readonly linkParams: WalletLinkParams | undefined;
 
   constructor(options: AiConnectOptions = {}) {
     this.web = new WebAccountSource({ options, onChange: () => this.webChanged() });
+    this.devId = options.devId?.trim() || undefined;
+    this.linkParams = this.devId ? { devId: this.devId } : undefined;
     // A client built during a server render stays in the checking state, and so does a sign in's popup,
     // which hands its answer to the page that opened it and closes.
     if (typeof window !== 'undefined' && this.web.takeCallback() !== 'window') {
@@ -225,12 +200,6 @@ export class AiConnect {
     return this.web.planAccess();
   }
 
-  // Where the visitor adds credit to the web account that answers, for the chat's link when that account has
-  // no credit left; null for any account that sells no credit.
-  creditsPage(): string | null {
-    return this.web.creditsPage();
-  }
-
   // Removes the web account's credential from the site's storage, and ends a TensorPass sign in.
   signOut(): Promise<void> {
     return this.web.signOut();
@@ -262,7 +231,7 @@ export class AiConnect {
     }
     this.setState({ status: 'connecting' });
     try {
-      this.apply(wallet, (await wallet.request('connect')) as WalletLink);
+      this.apply(wallet, (await wallet.request('connect', this.linkParams)) as WalletLink);
     } catch (error) {
       this.setState(connectError(error));
     }
@@ -366,7 +335,7 @@ export class AiConnect {
     // A connect, a disconnect or a link notice during the check sets a newer state, which the check's answer
     // must not overwrite.
     const checked = this.current;
-    const link = await wallet.request('status').catch((): WalletLink => ({ connected: false }));
+    const link = await wallet.request('status', this.linkParams).catch((): WalletLink => ({ connected: false }));
     if (this.current === checked) {
       this.apply(wallet, link as WalletLink);
     }
@@ -406,7 +375,7 @@ export class AiConnect {
       status: 'connected',
       providerName: link.providerName,
       model: link.model,
-      session: walletSession(wallet, link),
+      session: walletSession(wallet, link, this.devId),
       ...(link.reads ? { reads: link.reads } : {}),
       ...(dictation ? { dictation } : {}),
       ...(link.toolImages === true ? { toolImages: true } : {}),

@@ -215,3 +215,14 @@
   }
 }
 
+
+/* An order that waits for the visitor: the book's card and its copies, on the approval card. */
+.order-details {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.order-copies {
+  font-weight: 800;
+}

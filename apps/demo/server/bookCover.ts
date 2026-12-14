@@ -18,6 +18,7 @@ const SIGNATURE = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 export const COVER_TOOL = {
   name: BOOK_COVER,
   description: 'The cover image of a book of the catalog.',
+  annotations: { readOnlyHint: true },
   inputSchema: {
     type: 'object',
     properties: { title: { type: 'string', enum: BOOKS.map((book) => book.title) } },

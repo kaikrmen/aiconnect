@@ -1,6 +1,7 @@
 // TensorPass's gateway as the demo's end to end tests play it, with a visitor who signed in with TensorPass on an
 // earlier visit. The gateway answers each route's preflight, reports the plan the test turns on, and streams the
-// played model's answer, which a test can hold until it lets the answer go, or fails the chat or the plans' read.
+// played model's answer, which a test can hold until it lets the answer go, or fails the chat or the plans' read. A
+// test that plays a whole conversation gives `script`, which answers each request with text or tool calls.
 
 import type { BrowserContext, Page, Route } from '@playwright/test';
 
@@ -8,7 +9,7 @@ export const SITE_KEY = 'tpk_e2eSiteKeyOfTheDemo0000';
 export const GATEWAY = 'https://plan.tensorpass.app';
 export const CORS = {
   'access-control-allow-origin': 'http://localhost:4615',
-  'access-control-allow-headers': 'authorization, content-type, http-referer, x-title',
+  'access-control-allow-headers': 'authorization, content-type, http-referer, x-title, x-tensorpass-dev-id',
   'access-control-allow-methods': 'GET, POST',
 };
 
@@ -19,6 +20,21 @@ const PLANS = [
 ];
 export const BILLING_PAGE = `${GATEWAY}/billing?ticket=t1&view=subscribe&plan=pro&from=site`;
 
+// A request to the played model, as the page sends it in the OpenAI chat format.
+export interface PlayedRequest {
+  messages: { role: string; content: unknown; tool_call_id?: string }[];
+  response_format?: unknown;
+}
+
+export interface PlayedCall {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+}
+
+// What the played model answers: text, or the tool calls it asks for after the text it writes first.
+export type PlayedAnswer = string | { text?: string; calls: PlayedCall[] };
+
 export interface PlayedPlan {
   active: boolean;
   // What the played model answers, 'Try Piranesi.' unless the test sets it.
@@ -28,6 +44,8 @@ export interface PlayedPlan {
   // The chat, or the read of the account's plans, fails with a 500 while it is set.
   chatFails?: boolean;
   plansFail?: boolean;
+  // Answers each request in place of `answer`.
+  script?: (request: PlayedRequest) => PlayedAnswer;
 }
 
 export interface PlayedGateway {
@@ -38,6 +56,24 @@ export interface PlayedGateway {
 const streamed = (content: string) => (
   `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: 'stop' }] })}\n\ndata: [DONE]\n\n`
 );
+
+const event = (delta: unknown, finishReason: string | null) => (
+  `data: ${JSON.stringify({ choices: [{ delta, finish_reason: finishReason }] })}\n\n`
+);
+
+// The tool calls of an answer as the stream gives them, after the text the model writes first.
+function streamedCalls({ text, calls }: { text?: string; calls: PlayedCall[] }): string {
+  const toolCalls = calls.map((call, index) => ({
+    index, id: call.id, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+  }));
+  const opening = text ? event({ content: text }, null) : '';
+  return `${opening}${event({ tool_calls: toolCalls }, 'tool_calls')}data: [DONE]\n\n`;
+}
+
+function scripted(route: Route, plan: PlayedPlan): string {
+  const answer = plan.script!(route.request().postDataJSON() as PlayedRequest);
+  return typeof answer === 'string' ? streamed(answer) : streamedCalls(answer);
+}
 
 const SERVER_ERROR = { error: { type: 'server_error', message: 'The gateway failed.' } };
 
@@ -50,7 +86,8 @@ function answerChat(route: Route, plan: PlayedPlan) {
     return route.fulfill({ status: 402, headers: CORS, json: { error } });
   }
   return route.fulfill({
-    headers: { ...CORS, 'content-type': 'text/event-stream' }, body: streamed(plan.answer ?? 'Try Piranesi.'),
+    headers: { ...CORS, 'content-type': 'text/event-stream' },
+    body: plan.script ? scripted(route, plan) : streamed(plan.answer ?? 'Try Piranesi.'),
   });
 }
 

@@ -58,8 +58,8 @@ export const enFailures: FailureMessages = {
     plan_level_not_included: 'Your TensorPass plan does not include this level of intelligence. Move up to a larger '
       + 'plan to use it.',
     account_signed_out: '{account} signed you out. Connect your AI again to sign in.',
-    account_no_credit: 'Your {account} account has no credit left. Add credit with {account}, or connect another '
-      + 'account.',
+    account_no_credit: 'Your {account} account has no credit left. Add credit at '
+      + 'https://openrouter.ai/settings/credits, or sign out to connect another account.',
     account_limit: '{account} has reached its usage limit for now. Try again later.',
     model_unavailable: '{account} does not offer the model this site uses. Connect another account, or try again '
       + 'later.',

@@ -2,12 +2,10 @@
 // mode, then the connection step and the suggested questions. Then each turn shows the visitor's question with
 // its files, the site's tools as they run, the answer as it streams and the site's own result cards, and the last
 // answer's error comes with a way to ask again, or, for a TensorPass account without a plan, the offer to
-// subscribe. An OpenRouter account with no credit left also gets its credits page and another account. The view
-// follows the answer down while the visitor stays at the bottom.
+// subscribe. The view follows the answer down while the visitor stays at the bottom.
 
 import { useEffect, useMemo, useRef } from 'react';
 import type { RefObject } from 'react';
-import type { WalletFailureCode } from '@tensorpass/aiconnect';
 import { useAiConnect } from '../../AiConnectProvider.tsx';
 import { ConnectRing } from '../../ConnectRing.tsx';
 import { useFocusHandoff } from '../useFocusHandoff.ts';
@@ -15,7 +13,6 @@ import type { PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 import type { ChatTurn } from '../../useAiChat.ts';
 import { QuestionAttachments } from './attachments/AttachmentRows.tsx';
 import { ConnectStep } from './ConnectStep.tsx';
-import { NoCreditActions } from './NoCreditActions.tsx';
 import { offersPlan, PlanOffer } from './PlanOffer.tsx';
 import { useActionAttribute } from './moduleAnalytics.ts';
 import { ArrowIcon } from './icons.tsx';
@@ -101,20 +98,14 @@ function EmptyConversation({ intro, suggestions, onPick }: EmptyConversationProp
   );
 }
 
-// The last answer's error and Try again, which asks again and takes the error away; the field gets the focus. An
-// account with no credit left that sells credit also offers its credits page and another account.
-export function AnswerError({ error, onRetry, refusal }: {
-  error: string;
-  onRetry: () => void;
-  refusal: WalletFailureCode | null;
-}) {
+// The last answer's error and Try again, which asks again and takes the error away; the field gets the focus.
+export function AnswerError({ error, onRetry }: { error: string; onRetry: () => void }) {
   const { moduleMessages } = useAiConnect();
   const handoff = useFocusHandoff<HTMLButtonElement>();
   return (
     <div className="aic-error" role="alert">
       <p>{error}</p>
       <button ref={handoff} type="button" className="aic-text-button" onClick={onRetry}>{moduleMessages.retry}</button>
-      <NoCreditActions refusal={refusal} />
     </div>
   );
 }
@@ -182,9 +173,7 @@ export function Conversation({ chat, intro, suggestions, ...view }: Conversation
         ) : null}
       </ol>
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
-      {chat.error && !offersPlans ? (
-        <AnswerError error={chat.error} onRetry={chat.retry} refusal={chat.refusal} />
-      ) : null}
+      {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
     </div>
   );
 }

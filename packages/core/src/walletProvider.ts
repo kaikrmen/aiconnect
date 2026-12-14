@@ -11,6 +11,15 @@ export interface WalletChatParams {
   messages: ChatMessage[];
   tools?: ToolDefinition[];
   options?: GenerationOptions;
+  // The developer's payout address the site carries (`devId` of the client), which the wallet sends to the
+  // TensorPass plan with the site's origin. A wallet older than this field leaves it out.
+  devId?: string;
+}
+
+// What a site sends with `status` and `connect`: the developer's `devId`, when the site carries one, which
+// the wallet keeps for the site's TensorPass plan sign in.
+export interface WalletLinkParams {
+  devId?: string;
 }
 
 // What a chat streams to the page before its result: one `start` naming who answers, sent before

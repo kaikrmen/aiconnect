@@ -1,7 +1,8 @@
 // The answer's light Markdown in a live browser: a heading without its closing hashes, a numbered recipe whose
 // explanation lines stay inside their step, a `<br>` that breaks a cell's line, bold words that hold italic ones,
-// escapes shown without their backslash and autolinks shown without their brackets. While the answer streams, bold
-// words whose italic ones have not closed show no italics.
+// escapes shown without their backslash, autolinks shown without their brackets, and the steps written under a step
+// drawn inside it. While the answer streams, bold words whose italic ones have not closed show no italics, and an item
+// moves under the item above it once its indentation arrives.
 
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -116,4 +117,28 @@ test('while bold words stream, an italic word shows only once its closing asteri
   await expect(text.locator('.aic-table tbody td')).toHaveText('1 user\n5 GB');
   await page.evaluate(() => (window as StreamWindow).__finishStream?.());
   await expect(text.locator('strong em')).toHaveText('Piranesi');
+});
+
+test('the steps written under a step are drawn inside it, and the step after them keeps its number', async ({
+  page,
+}) => {
+  await stubWallet(page);
+  await page.goto('/?module=inline');
+  await ask(page, 'How do I bake it?');
+  const push = (delta: string) => page.evaluate((chunk) => (window as StreamWindow).__pushChunk?.(chunk), delta);
+  const steps = page.locator('.aic-answer > ol > li');
+
+  await push('1. Mix the dough\n   1. Weigh the flour\n   2. Add the water\n2. Bake it\n   - at 200°C\n');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(0).locator('> ol > li')).toHaveText(['Weigh the flour', 'Add the water']);
+  await expect(steps.nth(1).locator('> bdi')).toHaveText('Bake it');
+  await expect(steps.nth(1).locator('> ul > li')).toHaveText('at 200°C');
+  await push('   ');
+  await push('- for 20 minutes');
+  await expect(steps.nth(1).locator('> ul > li')).toHaveText(['at 200°C', 'for 20 minutes']);
+  await page.evaluate(() => (window as StreamWindow).__finishStream?.());
+  // The browser numbers the second step 2, and draws the bullets under it as circles.
+  const bullet = steps.nth(1).locator('> ul > li').first();
+  expect(await bullet.evaluate((item) => getComputedStyle(item).listStyleType)).toBe('circle');
+  expect(await page.locator('.aic-answer > ol').getAttribute('start')).toBe('1');
 });

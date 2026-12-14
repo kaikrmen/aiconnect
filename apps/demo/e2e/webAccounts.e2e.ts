@@ -10,11 +10,13 @@ import type { BrowserContext, Page, Route } from '@playwright/test';
 import { CORS, GATEWAY, SITE_KEY } from './playedGateway.ts';
 
 const ISOLATING_PAGE = 'https://accounts.isolating.test/signin';
+// A developer's Solana payout address, which the demo passes to the client as `devId` from its address.
+const DEV_ID = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
 
 interface Played {
   // The sign in addresses the popup opened, and the chat calls with their headers and bodies.
   signIns: URL[];
-  chats: { authorization: string | null; body: Record<string, unknown> }[];
+  chats: { authorization: string | null; devId: string | null; body: Record<string, unknown> }[];
 }
 
 const stream = (events: unknown[]) => events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join('')
@@ -41,7 +43,9 @@ async function answerChat(route: Route, played: Played) {
   }
   const request = route.request();
   const body = request.postDataJSON() as Record<string, unknown>;
-  played.chats.push({ authorization: request.headers().authorization ?? null, body });
+  const headers = request.headers();
+  const devId = headers['x-tensorpass-dev-id'] ?? null;
+  played.chats.push({ authorization: headers.authorization ?? null, devId, body });
   const events = played.chats.length % 2 === 1 ? TOOL_CALL : ANSWER;
   await route.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: stream(events) });
 }
@@ -148,15 +152,17 @@ test('OpenRouter signs in through its popup, answers with a tool call, and signs
 test('with a site key, the TensorPass plan comes first and answers through the gateway', async ({ page, context }) => {
   const played: Played = { signIns: [], chats: [] };
   await playGateway(context, played, 'approve');
-  await page.goto(`/?siteKey=${SITE_KEY}`);
+  await page.goto(`/?siteKey=${SITE_KEY}&devId=${DEV_ID}`);
   const { popup } = await signIn(page, 'TensorPass', ['TensorPass', 'OpenRouter']);
   await popup.waitForEvent('close');
   await expect(page.getByText('Connected with TensorPass (quick)')).toBeVisible();
   expect(played.signIns[0].searchParams.get('client_id')).toBe(SITE_KEY);
+  expect(played.signIns[0].searchParams.get('dev_id')).toBe(DEV_ID);
 
   await askForABook(page);
   expect(played.chats[0].authorization).toBe('Bearer tpp-played');
   expect(played.chats[0].body.model).toBe('quick');
+  expect(played.chats.map((chat) => chat.devId)).toEqual([DEV_ID, DEV_ID]);
 });
 
 test('a TensorPass sign in the visitor declines says so in the connect window', async ({ page, context }) => {

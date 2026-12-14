@@ -3,7 +3,7 @@ name: aiconnect-mcp-tools
 description: Turn a website's server, API or services into an MCP server whose tools a visitor's own AI calls through AI Connect, and design those tools so a model uses them well. Works from the site's routes and services or from an OpenAPI file. Use when building or reviewing the MCP server behind a site's AI mode or chat, exposing a catalogue, search, booking or account features to AI, converting a REST API or OpenAPI description into MCP tools, writing tool names, descriptions and input schemas, or when the user mentions McpToolSource, an AI native website, or making a site's data usable by AI.
 metadata:
   author: TensorPass
-  version: "0.2.1"
+  version: "0.2.2"
 ---
 
 # Turn a site's server into MCP tools for AI Connect
@@ -66,8 +66,31 @@ The model reads only names, descriptions and input schemas. Everything it needs 
 - **Decide what empty means:** a search with no match returns `[]`, and its description says what to do next ("If nothing matches, relax a filter"). A lookup of a missing item returns an error result with a short reason.
 - **Return what the next step needs:** include the identifiers the next tool takes (such as a slug) and the page URL of each item.
 
+## 5. Annotate what each tool does
+
+Give every tool the MCP annotations of what it does. A chat with tool approval reads them: a tool annotated `readOnlyHint: true` runs with no card and no classifier, and every other tool counts as one that changes data. Set `readOnlyHint: true` on searches, lists and lookups; `destructiveHint: true` on a tool that deletes or overwrites; `idempotentHint: true` when a second identical call changes nothing more; `openWorldHint: true` when the tool reaches outside the site, such as an email or a payment provider. Give each tool a `title`, which the approval card shows.
+
+```ts
+server.registerTool('search_events', {
+  title: 'Search events',
+  description: 'Search the events by city and date. Leave out a filter the visitor did not name.',
+  inputSchema: { city: z.string().max(80).optional(), from: z.string().date().optional() },
+  annotations: { readOnlyHint: true },
+}, searchEvents);
+
+server.registerTool('book_tickets', {
+  title: 'Book tickets',
+  description: 'Book tickets for one event and charge the visitor\'s saved card. Call it only when the visitor asks.',
+  inputSchema: { eventSlug: z.string().max(120), seats: z.number().int().min(1).max(8) },
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+}, bookTickets);
+```
+
+Then name in the page's `approval` rules the tools the site always confirms with the visitor, whatever the mode: `{ tool: 'book_tickets', effect: 'ask' }`, `{ tool: 'refund_*', effect: 'ask' }`, or `{ tool: 'book_tickets', when: (args) => Number(args.seats) > 4, effect: 'ask' }` for a condition on the arguments. A rule with `effect: 'deny'` keeps a tool from running from the chat at all. The kinds of action the SDK advises confirming are in `CONFIRMED_ACTIONS` of `@tensorpass/aiconnect/approval`: spending money or creating a charge, a message or an email to someone other than the visitor, a deletion, a change of permissions, team, account or settings, a public post, and anything that cannot be undone. Annotations are the server's own word and the page reads them as given, so the server still checks the visitor's rights on every call.
+
 ## How the SDK reads tools
 
+- `listTools()` keeps each tool's `title` and its four annotation hints. The model receives only the name, the description and the input schema.
 - `new McpToolSource(url, clientName)`: a relative `url` resolves against the page, so build it in the browser (on the first call, in a component that also renders on the server). It connects over Streamable HTTP on first use and reuses the connection.
 - `listTools()` reads the tool list at each question, on the connection the source keeps, so a visitor who signs in gets the tools of their account. Create the source once per page. Stop cancels a reading still running.
 - A server that sets a cache lifetime on `tools/list` (`cacheHints` of the 2026-07-28 revision) has its list reused until that lifetime ends. A page that signs the visitor in or out without loading a new page calls `authorizationChanged()` on its source then, and the next question reads the list of the new login. A module given `mcp` builds its own source, so such a page passes its source as `tools`.

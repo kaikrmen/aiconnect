@@ -25,6 +25,19 @@ A change to the public surface of a package (its src/index.ts) says so here, sin
 * [ ] `npm test`
 * [ ] This pull request has one subject.
 
+## Leak trace
+
+<!--
+Required for a pull request that changes the question guard or the answer guard (packages/core/src/guards).
+Fill each line from your own run against a real model through a real API. A guard pull request without it is closed
+by a check. Leave the section empty for any other change.
+-->
+
+Model, provider and date:
+Request sent to the model:
+Answer of the model:
+What leaked:
+
 ## AI assistance
 
 <!--

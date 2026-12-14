@@ -2,9 +2,8 @@
 // the module; Escape to close, which the connect window takes first while it is open; the page held
 // behind the module while it covers the screen (pageLock.ts), where the browser's close watcher takes Back on a
 // phone and Escape (closeRequest.ts); focus moved into the module on open and back to the module's button on close.
-// useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module whose conversation is kept
-// under a `persist` name keeps whether it is open beside it, and opens again on the next page where it leaves that
-// page usable.
+// useFocusTrap.ts keeps the focus inside the full page mode while it is open. A module keeps whether it is open beside
+// its conversation, and opens again on the next page where it leaves that page usable.
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { RefObject } from 'react';
@@ -26,23 +25,23 @@ export interface OverlayRefs {
   launcherRef: RefObject<HTMLButtonElement | null>;
 }
 
-// The conversation a module keeps under its `persist` name, and whether this page took it back.
+// The key a module keeps its conversation under, or null for none, and whether this page took it back.
 export interface KeptOpen {
-  persist?: string;
+  key: string | null;
   restored: boolean;
 }
 
-function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProps, persist?: string) {
+function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProps, key: string | null) {
   const [own, setOwn] = useState(defaultOpen);
   // `restored` marks the opening of a module the visitor left open on the page before, which the visitor did not ask
   // for on this page.
   const setOpen = useCallback((next: boolean, restored = false) => {
     setOwn(next);
     onOpenChange?.(next, { restored });
-    if (persist) {
-      keepOpen(persist, next);
+    if (key) {
+      keepOpen(key, next);
     }
-  }, [onOpenChange, persist]);
+  }, [onOpenChange, key]);
   return [open ?? own, setOpen] as const;
 }
 
@@ -50,7 +49,7 @@ function useOpenState({ open, defaultOpen = false, onOpenChange }: AiOverlayProp
 // the page usable. The panel and the popup on a phone, and the full page mode anywhere, would cover the page the
 // visitor just opened, so they stay closed there, the conversation kept for when the visitor opens them. It
 // happens once: a rotation later leaves the module as the visitor has it.
-function useReopen({ persist, restored }: KeptOpen, covers: boolean,
+function useReopen({ key, restored }: KeptOpen, covers: boolean,
   setOpen: (open: boolean, restored: boolean) => void) {
   const done = useRef(false);
   useEffect(() => {
@@ -58,10 +57,10 @@ function useReopen({ persist, restored }: KeptOpen, covers: boolean,
       return;
     }
     done.current = true;
-    if (persist && reopens(persist, covers)) {
+    if (key && reopens(key, covers)) {
       setOpen(true, true);
     }
-  }, [restored, persist, covers, setOpen]);
+  }, [restored, key, covers, setOpen]);
 }
 
 // `watched` is true while the module holds the browser's close watcher (closeRequest.ts). The watcher then takes a
@@ -111,8 +110,8 @@ function useFocusOnOpen(open: boolean, { layerRef, fieldRef, launcherRef }: Over
   }, [open, layerRef, fieldRef, launcherRef]);
 }
 
-export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: KeptOpen = { restored: false }) {
-  const [open, setOpen] = useOpenState(props, kept.persist);
+export function useOverlay(props: AiOverlayProps, cover: OverlayCover, kept: KeptOpen) {
+  const [open, setOpen] = useOpenState(props, kept.key);
   const layerRef = useRef<HTMLElement>(null);
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);

@@ -409,7 +409,8 @@ test('Google Gen AI sends a PDF inline', async () => {
   assert.deepEqual(wallet.requests[0].messages[0], { role: 'user', content: [pdfPart('attachment')] });
 });
 
-test('a request for one tool call at a time gets one in each protocol, and asks the wallet for one', async () => {
+// The provider enforces one call at a time: the readers pass the option to the wallet and the answer on as it is.
+test('one tool call at a time is asked of the wallet in each protocol, and the answer comes back whole', async () => {
   const cart = (): Reply => toolReply(
     { id: 'c1', name: 'create_cart', arguments: {} },
     { id: 'c2', name: 'add_to_cart', arguments: { book: 'Piranesi' } },
@@ -425,28 +426,29 @@ test('a request for one tool call at a time gets one in each protocol, and asks 
     model: 'x', messages: [{ role: 'user', content: question }], parallel_tool_calls: false,
     tools: names.map((name) => ({ type: 'function' as const, function: { name, parameters } })),
   });
-  assert.deepEqual(chat.choices[0].message.tool_calls?.map((call) => call.id), ['c1']);
+  assert.deepEqual(chat.choices[0].message.tool_calls?.map((call) => call.id), ['c1', 'c2']);
   assert.equal(chat.choices[0].finish_reason, 'tool_calls');
 
   const responses = await openai.responses.create({
     model: 'x', input: question, parallel_tool_calls: false,
     tools: names.map((name) => ({ type: 'function' as const, name, parameters, strict: false })),
   });
-  assert.deepEqual(responses.output.flatMap((item) => (item.type === 'function_call' ? [item.call_id] : [])), ['c1']);
+  const callIds = responses.output.flatMap((item) => (item.type === 'function_call' ? [item.call_id] : []));
+  assert.deepEqual(callIds, ['c1', 'c2']);
 
   const message = await anthropic.messages.create({
     model: 'x', max_tokens: 100, messages: [{ role: 'user', content: question }],
     tool_choice: { type: 'auto', disable_parallel_tool_use: true },
     tools: names.map((name) => ({ name, input_schema: { type: 'object' as const, properties: {} } })),
   });
-  assert.deepEqual(message.content.flatMap((block) => (block.type === 'tool_use' ? [block.id] : [])), ['c1']);
-  assert.deepEqual(wallet.requests.map((request) => request.options?.parallelToolCalls), [false, false, false]);
+  assert.deepEqual(message.content.flatMap((block) => (block.type === 'tool_use' ? [block.id] : [])), ['c1', 'c2']);
 
-  const both = await openai.chat.completions.create({
+  await openai.chat.completions.create({
     model: 'x', messages: [{ role: 'user', content: question }],
     tools: names.map((name) => ({ type: 'function' as const, function: { name, parameters } })),
   });
-  assert.equal(both.choices[0].message.tool_calls?.length, 2);
+  const asked = wallet.requests.map((request) => request.options?.parallelToolCalls);
+  assert.deepEqual(asked, [false, false, false, undefined]);
 });
 
 test('allowed_tools offers the model only the functions it names', async () => {

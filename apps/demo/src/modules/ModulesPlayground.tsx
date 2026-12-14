@@ -1,7 +1,8 @@
 // The modules playground: the bookshop's page with one interface module placed where a site would
-// put it, under the playground's own bar that switches the form, the language and the theme. Every
-// form answers with the shop's catalog tools served from memory, under the shop's guards, and draws
-// the books an answer names as the shop's own cards.
+// put it, under the playground's own bar that switches the form, the language, the theme and the mode of tool
+// approval. Every form answers with the shop's tools served from memory, the catalog's search and the order, under the
+// shop's guards, draws the books an answer names as the shop's own cards, and shows an order that waits for the
+// visitor as the book's card with its copies.
 
 import { useEffect, useMemo, useState } from 'react';
 import type { AiConnect } from '@tensorpass/aiconnect';
@@ -21,8 +22,8 @@ import '@fontsource/reddit-sans/600.css';
 import '@fontsource/reddit-sans/700.css';
 import '@fontsource/reddit-sans/800.css';
 import { BOOKS } from '../bookCatalog.ts';
-import { demoTools } from '../demoTools.ts';
-import { BookCard, bookResults } from './BookCards.tsx';
+import { shopTools } from '../shopTools.ts';
+import { BookCard, bookResults, orderDetails } from './BookCards.tsx';
 import { PlaygroundBar } from './PlaygroundBar.tsx';
 import { readSettings, settingsSearch } from './playgroundSettings.ts';
 import type { PlaygroundSettings } from './playgroundSettings.ts';
@@ -51,19 +52,18 @@ function Shelf({ copy }: { copy: ShopCopy }) {
 }
 
 interface ShopPageProps {
-  form: PlaygroundSettings['form'];
+  settings: PlaygroundSettings;
   copy: ShopCopy;
-  attachments: boolean;
-  persist: boolean;
 }
 
-function ShopPage({ form, copy, attachments, persist }: ShopPageProps) {
+function ShopPage({ settings, copy }: ShopPageProps) {
+  const { form, attachments, approval } = settings;
   const renderToolResults = useMemo(() => bookResults(copy.pages), [copy]);
+  const approvalDetails = useMemo(() => orderDetails(copy.pages), [copy]);
   const module = {
-    system: SYSTEM, tools: demoTools, guards: GUARDS, intro: copy.intro, suggestions: copy.suggestions,
-    toolLabels: copy.toolLabels, renderToolResults, credit: true,
+    system: SYSTEM, tools: shopTools, guards: GUARDS, intro: copy.intro, suggestions: copy.suggestions,
+    toolLabels: copy.toolLabels, renderToolResults, credit: true, approval, approvalDetails,
     ...(attachments ? { attachments: {} } : {}),
-    ...(persist ? { persist: 'playground' } : {}),
   };
   return (
     <>
@@ -98,8 +98,8 @@ export function ModulesPlayground({ client }: { client: AiConnect }) {
     <div className="shop">
       <AiConnectProvider client={client} locale={settings.lang}>
         <PlaygroundBar settings={settings} onChange={change} />
-        <ShopPage key={settings.form} form={settings.form} copy={SHOP_COPY[settings.lang]}
-          attachments={settings.attachments} persist={settings.persist} />
+        <ShopPage key={`${settings.form}:${settings.approval}`} settings={settings}
+          copy={SHOP_COPY[settings.lang]} />
       </AiConnectProvider>
     </div>
   );

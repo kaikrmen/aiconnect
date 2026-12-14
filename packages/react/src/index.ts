@@ -3,8 +3,13 @@ export type { AiConnectProviderProps } from './AiConnectProvider.tsx';
 export { ConnectButton } from './ConnectButton.tsx';
 export type { ConnectButtonProps } from './ConnectButton.tsx';
 export { useAiChat } from './useAiChat.ts';
-export { forgetConversation } from './savedConversation.ts';
-export type { AskedQuestion, ChatTurn, ToolActivity, UseAiChatOptions } from './useAiChat.ts';
+export type { AnswerFailure, AskedQuestion, ChatTurn, ToolActivity, UseAiChatOptions } from './useAiChat.ts';
+export type { ToolApproval } from './chatApproval.ts';
+export type { ApprovalDetails } from './modules/parts/ApprovalCard.tsx';
+export type { ApprovalMessages } from './approvalMessages.ts';
+export type {
+  ApprovalAnswer, ApprovalMode, ApprovalPolicy, ApprovalRule, ApprovalSetting, ApprovalStatus,
+} from '@tensorpass/aiconnect';
 export type { AttachmentPolicy, PreparedAttachment } from '@tensorpass/aiconnect/attachments';
 export { builtInLauncherMessages } from './launcher.ts';
 export type { LauncherLocale, LauncherMessages } from './launcher.ts';

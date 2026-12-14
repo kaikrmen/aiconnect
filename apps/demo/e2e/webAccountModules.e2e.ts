@@ -3,7 +3,8 @@
 // names the plan's level in full on a phone, Sign out brings the connection step back, the question box grows
 // without a scrollbar for one line, an answer's addresses become short links above the site's own line under the
 // question box, an answer's code block scrolls inside the module on a phone and copies its code, and an OpenRouter
-// account with no credit left links to its credits page and offers another account beside Try again.
+// account with no credit left reads the address of its credits page beside Try again, then signs out to another
+// account.
 
 import { expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
@@ -167,7 +168,7 @@ async function playOpenRouterWithoutCredit(context: BrowserContext) {
   ));
 }
 
-test('an OpenRouter account with no credit left links to its credits page and offers another account', async ({
+test('an OpenRouter account with no credit left reads where to add credit and signs out to another', async ({
   page, context,
 }) => {
   await playOpenRouterWithoutCredit(context);
@@ -180,12 +181,11 @@ test('an OpenRouter account with no credit left links to its credits page and of
   await page.goto('/?module=inline');
   await ask(page, 'A calm book');
   const error = page.locator('.aic-error');
-  await expect(error).toContainText('Your OpenRouter account has no credit left.');
-  await expect(error.getByRole('button', { name: 'Try again' })).toBeVisible();
-  await expect(error.getByRole('link', { name: 'Add credit on OpenRouter' }))
-    .toHaveAttribute('href', 'https://openrouter.ai/settings/credits');
+  await expect(error).toContainText('Your OpenRouter account has no credit left. Add credit at '
+    + 'https://openrouter.ai/settings/credits, or sign out to connect another account.');
+  await expect(error.getByRole('button')).toHaveText(['Try again']);
 
-  await error.getByRole('button', { name: 'Use another account' }).click();
+  await page.locator('.aic-account').getByRole('button', { name: 'Sign out' }).click();
   await expect(page.locator('.aic-question')).toHaveCount(0);
   await expect(page.locator('.aic-web').getByRole('button')).toHaveText(['Sign in with OpenRouter']);
 });

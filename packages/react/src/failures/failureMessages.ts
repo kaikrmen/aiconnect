@@ -18,7 +18,8 @@ export interface FailureMessages {
   codes: Record<WalletFailureCode, string>;
   // Where the TensorPass app answers a page in another browser of the same phone.
   local: Partial<Record<WalletFailureCode, string>>;
-  // Where an account signed in on the page answers, with no wallet.
+  // Where an account signed in on the page answers, with no wallet. OpenRouter is the one such account that sells
+  // credit, so the line of `account_no_credit` gives the address of its credits page.
   web: Partial<Record<WalletFailureCode, string>>;
   // A failure without a code.
   generic: string;

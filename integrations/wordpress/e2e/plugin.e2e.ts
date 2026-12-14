@@ -1,6 +1,7 @@
-// The plugin on a real WordPress: its MCP server serves the published posts to an MCP client, the editor
-// inserts the chat block with its settings, and a page with the chat answers a visitor through AI Wallet, the
-// visitor's model calling search_posts on the site. Only the provider is played by the test: Mistral asks for a
+// The plugin on a real WordPress: its MCP server serves the published posts to an MCP client, with the text a
+// membership plugin hides from a visitor hidden from the tools too, the editor inserts the chat block with its
+// settings, and a page with the chat answers a visitor through AI Wallet, the visitor's model calling search_posts
+// on the site. Only the provider is played by the test: Mistral asks for a
 // search, then answers with the post the search returned.
 
 import path from 'node:path';
@@ -14,6 +15,8 @@ const SITE = 'http://localhost:5046';
 const MCP_URL = `${SITE}/wp-json/aiconnect/v1/mcp`;
 const MISTRAL_CHAT = 'https://api.mistral.ai/v1/chat/completions';
 const POST_TITLE = 'Feeding a sourdough starter';
+// The developer ID that scripts/e2e.sh saves in the plugin's settings.
+const DEV_ID = 'CkGjwUJL7S9F2FYyvFnh1ShgznwmoafdqD2BXZMzNnca';
 const QUESTION = 'How often should I feed my starter?';
 const ANSWER = 'Twice a day, with equal weights of flour and water.';
 
@@ -88,7 +91,8 @@ test('the MCP server serves the published posts and pages only', async () => {
   const post = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: found[0].id } })));
   expect(post.content).toBe('Feed the starter twice a day with equal weights of flour and water.');
 
-  // Each block's words stay apart, a quoted `>` in a tag's attribute leaves no markup, and `&apos;` is decoded.
+  // Each block's words stay apart, an attribute's `&gt;`, as the block editor writes a `>`, leaves no markup, and
+  // `&apos;` is decoded.
   const [shaping] = JSON.parse(toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'loaf' } })));
   const shaped = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: shaping.id } })));
   expect(shaped.content).toBe('Shaping Fold the dough\'s edges in. Fold Roll');
@@ -97,10 +101,29 @@ test('the MCP server serves the published posts and pages only', async () => {
   expect(toolText(draft)).toContain('No post or page matches');
   const missing = await client.callTool({ name: 'get_post', arguments: { id: 999999 } });
   expect(missing.isError).toBe(true);
+  const noId = await client.callTool({ name: 'get_post', arguments: {} });
+  expect(noId.isError).toBe(true);
   await client.close();
 });
 
-test('the block writes the chat with the site\'s MCP server and return page, and loads its script', async ({
+test('the MCP server gives a post for members only the text its page shows a visitor', async ({ request }) => {
+  const client = await mcpClient();
+  const [members] = JSON.parse(
+    toolText(await client.callTool({ name: 'search_posts', arguments: { query: 'proofing' } })),
+  );
+  expect(members.title).toBe('Cold proofing for members');
+  expect(members.excerpt).toBe('Members only.');
+  const post = JSON.parse(toolText(await client.callTool({ name: 'get_post', arguments: { id: members.id } })));
+  expect(post.content).toBe('Members only.');
+  await client.close();
+
+  // The members only plugin hides the post on its page too, so the tools show what the page shows.
+  const page = await (await request.get(members.url)).text();
+  expect(page).toContain('Members only.');
+  expect(page).not.toContain('14 hours');
+});
+
+test('the block writes the chat with the site\'s MCP server, return page and dev-id, and loads its script', async ({
   page,
 }) => {
   await page.goto(`${SITE}/ask-block/`);
@@ -109,6 +132,7 @@ test('the block writes the chat with the site\'s MCP server and return page, and
   await expect(element).toHaveAttribute('mcp', MCP_URL);
   await expect(element).toHaveAttribute('launcher-label', 'Ask the club');
   await expect(element).toHaveAttribute('sign-in-callback', `${SITE}/wp-content/plugins/aiconnect/sign-in.html`);
+  await expect(element).toHaveAttribute('dev-id', DEV_ID);
   await expect(page.getByRole('button', { name: 'Ask the club', exact: true })).toBeVisible();
   await expect(page.locator('script[src*="aiconnect-elements.js"]')).toHaveAttribute('defer', '');
 });

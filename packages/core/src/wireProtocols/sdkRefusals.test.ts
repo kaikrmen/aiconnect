@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Anthropic from '@anthropic-ai/sdk';
 import { ApiError, GoogleGenAI, Modality, Type } from '@google/genai';
 import OpenAI from 'openai';
 import { scriptedWallet, textReply } from './scriptedWallet.testing.ts';
@@ -111,4 +112,48 @@ test('a request for logprobs gets a 400 from the OpenAI and Google SDKs, and the
     model: 'gemini-anything', contents: 'Hi', config: { responseLogprobs: true, logprobs: 3 },
   }), (error) => (error as { status?: number }).status === 400);
   assert.equal(wallet.requests.length, 0);
+});
+
+test('a field no reader lists gets a 400 naming it in each SDK, and a field a reader ignores gets none', async () => {
+  const wallet = scriptedWallet(textReply('Chat'), textReply('Responses'), textReply('Messages'), textReply('Gemini'));
+  const openai = new OpenAI({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const anthropic = new Anthropic({ apiKey: 'aiwallet', fetch: wallet.fetch, maxRetries: 0 });
+  const google = new GoogleGenAI({ apiKey: 'aiwallet', httpOptions: { fetch: wallet.fetch } });
+  const messages = [{ role: 'user' as const, content: 'Hi' }];
+  const named = (field: string) => (error: unknown) => (error as { status?: number }).status === 400
+    && (error as Error).message.includes(`AI Wallet does not take the field ${field}`);
+
+  await assert.rejects(openai.chat.completions.create({ model: 'x', messages, top_logprobs: 3 }),
+    named('top_logprobs'));
+  await assert.rejects(openai.chat.completions.create({
+    model: 'x', messages, audio: { voice: 'alloy', format: 'wav' },
+  }), named('audio'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', background: true }), named('background'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', previous_response_id: 'resp_1' }),
+    named('previous_response_id'));
+  await assert.rejects(openai.responses.create({ model: 'x', input: 'Hi', conversation: 'conv_1' }),
+    named('conversation'));
+  await assert.rejects(anthropic.messages.create({ model: 'x', max_tokens: 100, messages, container: 'container_1' }),
+    named('container'));
+  await assert.rejects(google.models.generateContent({ model: 'x', contents: 'Hi', config: { cachedContent: 'c/1' } }),
+    named('cachedContent'));
+  await assert.rejects(google.models.generateContent({
+    model: 'x',
+    contents: 'Hi',
+    config: { speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } },
+  }), named('generationConfig.speechConfig'));
+  assert.equal(wallet.requests.length, 0);
+
+  const tagged = { metadata: { order: '42' }, store: false, service_tier: 'auto' as const, prompt_cache_key: 'shop' };
+  assert.equal((await openai.chat.completions.create({ model: 'x', messages, user: 'u1', ...tagged })).choices[0]
+    .message.content, 'Chat');
+  assert.equal((await openai.responses.create({ model: 'x', input: 'Hi', safety_identifier: 'u1', ...tagged }))
+    .output_text, 'Responses');
+  const message = await anthropic.messages.create({
+    model: 'x', max_tokens: 100, messages, metadata: { user_id: 'u1' }, service_tier: 'auto',
+  });
+  assert.deepEqual(message.content.map((block) => (block.type === 'text' ? block.text : '')), ['Messages']);
+  const store = await google.models.generateContent({ model: 'x', contents: 'Hi', config: { store: false } });
+  assert.equal(store.text, 'Gemini');
+  assert.equal(wallet.requests.length, 4);
 });

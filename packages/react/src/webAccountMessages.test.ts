@@ -7,7 +7,7 @@ test('every language of the connect window words the web accounts, with the acco
   assert.deepEqual(Object.keys(builtInWebMessages), Object.keys(builtInMessages));
   for (const [locale, copy] of Object.entries(builtInWebMessages)) {
     const named = [copy.signInWith, copy.signingInTitle, ...Object.values(copy.failures), copy.activeKey.text,
-      copy.activeKey.link, copy.credit.add];
+      copy.activeKey.link];
     for (const message of named) {
       assert.ok(message.includes('{account}'), `${locale}: ${message}`);
     }

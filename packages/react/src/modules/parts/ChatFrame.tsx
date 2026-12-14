@@ -70,7 +70,8 @@ export function ChatFrame({ module, chat, fieldRef, ...header }: ChatFrameProps)
         <DropZone policy={attachments.policy} onFiles={attachments.add}>
           <FrameHeader chat={chat} fieldRef={fieldRef} {...header} />
           <Conversation chat={chat} intro={module.intro ?? moduleMessages.intro} suggestions={module.suggestions}
-            toolLabels={module.toolLabels} renderToolResults={module.renderToolResults} />
+            toolLabels={module.toolLabels} renderToolResults={module.renderToolResults}
+            approvalDetails={module.approvalDetails} />
           <Composer busy={chat.busy} held={Boolean(chat.pendingQuestion)}
             placeholder={module.placeholder ?? moduleMessages.placeholder} onSend={chat.ask}
             onStop={chat.stop} fieldRef={fieldRef} attachments={attachments.policy ? attachments : undefined}

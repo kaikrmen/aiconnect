@@ -84,6 +84,17 @@ Use the feature form, and wait for a maintainer to accept the proposal before yo
 
 Three kinds of request go elsewhere. An AI provider the wallet should hold goes to https://tensorpass.app/connectors/propose. A change to AI Wallet goes in an issue that describes what a site needs from the wallet, since the wallet's code is in its own repository. A correction to https://tensorpass.app/docs names the page and quotes the sentence.
 
+## Change a guard
+
+The question guard and the answer guard (`packages/core/src/guards`) change only for a leak a real model produced. An issue or a pull request about a guard carries the trace of that leak, from your own run against a real model through a real API:
+
+1. The model, the API it answered through, and the date of the run.
+2. The whole request the model received, as the page sends it with the SDK's guards in place.
+3. The answer the model gave, as the visitor would see it.
+4. What leaked in that answer, such as the site's instructions, the salt, a code the attack asked for, or an address that carries data out.
+
+An issue about a guard is filed with the Guard report form, whose fields are all required. A pull request that changes a guard fills the "Leak trace" section of the template. The check `Guard proof` closes a contributor's pull request that changes a guard without it, and the author opens it again once the trace is in. A guard rule proposed without a model run, or a question that only looks like an attack, is better answered by the site's instructions to the model.
+
 ## Send a pull request
 
 1. Link the issue the pull request answers. A change of behaviour or a new feature needs an issue a maintainer accepted first. A typo, a broken link or a test that only adds coverage needs no issue.

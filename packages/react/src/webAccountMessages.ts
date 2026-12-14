@@ -23,9 +23,6 @@ export interface WebAccountMessages {
   // The chat's offer to subscribe when the TensorPass account has no plan. `{plan}` stands for the plan's
   // name and `{price}` for its monthly price.
   plan: PlanOfferMessages;
-  // Beside Try again when the account that answers has no credit left and sells credit, as OpenRouter does: the
-  // link to its credits page, and the button that signs out of it to choose another account.
-  credit: { add: string; otherAccount: string };
 }
 
 export interface PlanOfferMessages {
@@ -64,7 +61,6 @@ const en: WebAccountMessages = {
     waiting: 'Finish in the TensorPass tab. This chat answers once the plan is active.',
     failed: 'TensorPass did not send its plans. Try again.',
   },
-  credit: { add: 'Add credit on {account}', otherAccount: 'Use another account' },
 };
 
 const fr: WebAccountMessages = {
@@ -95,7 +91,6 @@ const fr: WebAccountMessages = {
     waiting: 'Terminez dans l\'onglet TensorPass. Ce chat répond dès que l\'abonnement est actif.',
     failed: 'TensorPass n\'a pas envoyé ses abonnements. Réessayez.',
   },
-  credit: { add: 'Ajouter du crédit sur {account}', otherAccount: 'Utiliser un autre compte' },
 };
 
 const he: WebAccountMessages = {
@@ -125,7 +120,6 @@ const he: WebAccountMessages = {
     waiting: 'סיימו בלשונית של TensorPass. הצ׳אט יענה ברגע שהמנוי פעיל.',
     failed: 'TensorPass לא שלח את המנויים. נסו שוב.',
   },
-  credit: { add: 'הוספת קרדיט ב {account}', otherAccount: 'שימוש בחשבון אחר' },
 };
 
 const ar: WebAccountMessages = {
@@ -155,7 +149,6 @@ const ar: WebAccountMessages = {
     waiting: 'أكمل في علامة تبويب TensorPass. ستجيب هذه المحادثة فور تفعيل الاشتراك.',
     failed: 'لم يرسل TensorPass اشتراكاته. أعد المحاولة.',
   },
-  credit: { add: 'إضافة رصيد في {account}', otherAccount: 'استخدام حساب آخر' },
 };
 
 const zh: WebAccountMessages = {
@@ -184,7 +177,6 @@ const zh: WebAccountMessages = {
     waiting: '请在 TensorPass 标签页中完成。订阅生效后，这个聊天就会回答。',
     failed: 'TensorPass 没有发送订阅信息。请重试。',
   },
-  credit: { add: '在 {account} 上充值', otherAccount: '使用其他账户' },
 };
 
 export const builtInWebMessages: Record<Locale, WebAccountMessages> = { en, fr, he, ar, zh };

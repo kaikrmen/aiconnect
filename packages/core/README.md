@@ -12,7 +12,7 @@ import { AiConnect } from '@tensorpass/aiconnect';
 const client = new AiConnect();
 ```
 
-The package also holds the guards (`@tensorpass/aiconnect/guards`), the sign in return page (`@tensorpass/aiconnect/callback`), the Content-Security-Policy sources of the TensorPass app on an Android phone (`LOCAL_CONNECT_SOURCES` in `@tensorpass/aiconnect/local-connection`, which a Node config imports) and the `aiconnect` command. `npx @tensorpass/aiconnect site-key <domain>` creates a site key from your terminal, and `npx @tensorpass/aiconnect local-sources` prints those sources for a policy written in a server's config file.
+The package also holds the guards (`@tensorpass/aiconnect/guards`), tool approval with its modes Ask, Auto and Trust (`@tensorpass/aiconnect/approval`), the sign in return page (`@tensorpass/aiconnect/callback`), the Content-Security-Policy sources of the TensorPass app on an Android phone (`LOCAL_CONNECT_SOURCES` in `@tensorpass/aiconnect/local-connection`, which a Node config imports) and the `aiconnect` command. `npx @tensorpass/aiconnect site-key <domain>` creates a site key from your terminal, and `npx @tensorpass/aiconnect local-sources` prints those sources for a policy written in a server's config file.
 
 Docs: https://tensorpass.app/docs. JavaScript quickstart: https://tensorpass.app/docs/quickstart/javascript.
 

@@ -15,16 +15,6 @@ export interface WalletAnswer {
 
 const UNNAMED = 'AI Wallet answered without naming the account that answers';
 
-// The answer with its first tool call only, for a request that allows one: the account or its model may not
-// take the option, and an app whose tools depend on each other must not get a second call it did not allow.
-function firstToolCall(response: ChatResponse): ChatResponse {
-  const calls = response.message.toolCalls;
-  if (!calls || calls.length < 2) {
-    return response;
-  }
-  return { ...response, message: { ...response.message, toolCalls: calls.slice(0, 1) } };
-}
-
 export function askWallet(session: ProviderSession, request: Omit<ChatRequest, 'onStart' | 'onText'>): WalletAnswer {
   const queue: string[] = [];
   let settled = false;
@@ -37,7 +27,7 @@ export function askWallet(session: ProviderSession, request: Omit<ChatRequest, '
   });
   // A whole answer never reads its start, which must not leave the failure unhandled.
   started.catch(() => undefined);
-  const answered = session.chat({
+  const result = session.chat({
     ...request,
     onStart: start,
     onText: (delta) => {
@@ -45,7 +35,6 @@ export function askWallet(session: ProviderSession, request: Omit<ChatRequest, '
       wake();
     },
   });
-  const result = request.options?.parallelToolCalls === false ? answered.then(firstToolCall) : answered;
   const settle = () => {
     settled = true;
     wake();

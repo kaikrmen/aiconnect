@@ -171,10 +171,15 @@ test('a chat restored after a reload is refused unless the site sets store: fals
 
 test('a conversation stored by the provider is refused, as previous_response_id is', async () => {
   const wallet = scriptedWallet();
-  for (const openai of [{ conversation: 'conv_1' }, { previousResponseId: 'resp_1' }]) {
+  const stored = [
+    [{ conversation: 'conv_1' }, 'conversation'],
+    [{ previousResponseId: 'resp_1' }, 'previous_response_id'],
+  ] as const;
+  for (const [openai, field] of stored) {
     await assert.rejects(
       generateText({ model: wallet.openai(MODEL), prompt: 'Hi', providerOptions: { openai }, maxRetries: 0 }),
-      (error) => APICallError.isInstance(error) && error.statusCode === 400 && /AI Wallet keeps none/.test(error.message),
+      (error) => APICallError.isInstance(error) && error.statusCode === 400
+        && error.message === `AI Wallet does not take the field ${field}`,
     );
   }
   assert.equal(wallet.requests.length, 0);
@@ -193,9 +198,7 @@ test('a request for logprobs is refused with a 400, since the answer would come 
 test('a prompt stored by OpenAI is refused, since the model would answer without its instructions', () => {
   const url = new URL('https://api.openai.com/v1/responses');
   assert.throws(() => createOpenAiResponses().read({ input: 'Hi', prompt: { id: 'pmpt_1' } }, url), {
-    status: 400,
-    message: 'AI Wallet does not take prompt: send the prompt\'s instructions and messages in the request, '
-      + 'AI Wallet keeps no prompt',
+    status: 400, message: 'AI Wallet does not take the field prompt',
   });
 });
 

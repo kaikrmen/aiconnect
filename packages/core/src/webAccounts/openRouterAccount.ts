@@ -24,8 +24,6 @@ const CATALOG_WAIT_MS = 5000;
 // A key's page on OpenRouter, named by the SHA-256 of the key in lowercase hexadecimal; it opens for the
 // key's owner only.
 const KEY_PAGE_URL = 'https://openrouter.ai/keys/';
-// The page where the visitor buys credit for their OpenRouter account.
-const CREDITS_PAGE_URL = 'https://openrouter.ai/settings/credits';
 // The life OpenRouter's sign in page prefills for the key, one of the values its docs list. A key the
 // visitor never deletes stops after 30 days, and the visitor then signs in again.
 const KEY_EXPIRATION = '30-days';
@@ -111,7 +109,6 @@ export function openRouterAccount(model: string, context: WebAccountContext = {}
     // Deleting a key takes a management key of the visitor's account, which the page never holds: the key
     // stays active, and `keyPage` tells the visitor where to delete it.
     revoke: async () => undefined,
-    creditsPage: CREDITS_PAGE_URL,
     keyPage: async (credential) => {
       if (credential.account !== 'openrouter') {
         throw new Error('Only an OpenRouter key has a page on OpenRouter');

@@ -63,9 +63,20 @@ export interface ToolMessage {
 
 export type ChatMessage = SystemMessage | UserMessage | AssistantMessage | ToolMessage;
 
+// The hints an MCP server gives about what a tool does, such as whether it only reads. They are the server's own
+// word, which nothing checks. See modelcontextprotocol.io/specification/2025-06-18/server/tools.
+export interface ToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface ToolDefinition {
   name: string;
+  title?: string;
   description: string;
+  annotations?: ToolAnnotations;
   inputSchema: JsonSchema;
 }
 
@@ -86,7 +97,7 @@ export type GenerationHint = 'maxTokens' | 'temperature' | 'topP' | 'stop';
 
 // What the site asks of the answer. The hints above are left out where the account refuses them;
 // a tool choice and a response format always reach the provider. `parallelToolCalls: false` asks the account for one
-// tool call at a time, and `AiConnect.fetch` gives the app only the first call of an answer that still holds several.
+// tool call at a time, and the provider enforces it: `AiConnect.fetch` passes on every call of the answer it gets.
 export interface GenerationOptions {
   maxTokens?: number;
   temperature?: number;

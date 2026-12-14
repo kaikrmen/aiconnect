@@ -68,6 +68,16 @@
   white-space: pre-wrap;
 }
 
+/* A list or a paragraph written under an item's words sits inside the item, one gap below them, and the
+   item's margin indents it. Bullets inside a bullet are circles, as a browser draws them by default. */
+.aic-answer li > :is(ul, ol, p) {
+  margin-block-start: 5px;
+}
+
+.aic-answer li ul {
+  list-style: circle;
+}
+
 .aic-answer hr {
   width: 100%;
   height: 0;

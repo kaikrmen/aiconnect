@@ -73,3 +73,17 @@ test('a list line of 16,000 characters of spaces is read in a few milliseconds',
     assert.ok(time < 20, `${JSON.stringify(text.slice(0, 8))}: ${time.toFixed(2)} ms per reading`);
   }
 });
+
+// An item's place in the nested lists is read from the items still open, which a line of n columns holds at most
+// n / 2 of, and a stray `\r` at the end of a line, which `.` skips, gave a list marker, a heading or a fence 90 ms.
+test('lists nested 16,000 characters deep or wide, and lines ending in a lone \\r, are read in milliseconds', () => {
+  const deep = Array.from({ length: 125 }, (_, depth) => `${' '.repeat(depth * 2)}- a`).join('\n');
+  const wide = Array.from({ length: 2000 }, (_, index) => `${' '.repeat((index % 8) * 2)}${index % 3 ? '-' : '1.'} a`);
+  const spaces = ' '.repeat(16_000);
+  const texts = [deep, `${deep}\n${deep}`, `${deep}\n\n${' '.repeat(248)}x\n\n  y`, wide.join('\n'),
+    `- ${spaces}a\r`, `1. ${spaces}a\u2028`, `# ${spaces}a\r`, `${'\x60'.repeat(16_000)}\r`];
+  for (const text of texts) {
+    const time = readTime(text);
+    assert.ok(time < 20, `${JSON.stringify(text.slice(0, 8))}: ${time.toFixed(2)} ms per reading`);
+  }
+});
