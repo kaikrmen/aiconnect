@@ -123,7 +123,7 @@ The [introduction](https://tensorpass.app/docs) describes a whole visit step by 
 
 ## Packages
 
-The SDK is four packages under the `@tensorpass` scope, plus a demo, an example, a WordPress plugin and a Claude Code plugin.
+The SDK is four packages under the `@tensorpass` scope, plus a demo, two examples, a WordPress plugin and a Claude Code plugin.
 
 | Package | What it gives your site |
 | --- | --- |
@@ -133,6 +133,7 @@ The SDK is four packages under the `@tensorpass` scope, plus a demo, an example,
 | `@tensorpass/aiconnect-design` | The `--aic-*` CSS tokens in light and dark, the TensorPass mark, the providers' marks and the key card colours shared by the wallet and the website. |
 | `apps/demo` | A bookshop playground on port 4605, with every module at `?module=panel`, `popup`, `inline`, `page` or `search`, and the Web Components at `/elements.html`. |
 | `examples/web-components` | A plain HTML page with a chat and a bookshop MCP server. It opens in StackBlitz. |
+| `examples/nextjs` | A Next.js App Router bookshop with the side panel in a client component and a stateless MCP route. |
 | `integrations/wordpress` | The WordPress plugin: the chat as a block and a shortcode, and the site's posts served as an MCP server. |
 | `integrations/claude-code` | The Claude Code plugin: the five skills in its `skills` folder and the two TensorPass MCP servers. |
 
