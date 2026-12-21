@@ -1,16 +1,23 @@
 # @tensorpass/aiconnect-react
 
-The React components and hooks of AI Connect: the connect window, a chat with your site's tools, and the interface modules (side panel, popup, inline chat, search bar, full page). Each visitor answers with their own AI account through the AI Wallet browser extension or the TensorPass app for iPhone and iPad (https://apps.apple.com/app/tensorpass/id6840627315), or signs in with OpenRouter or the TensorPass plan without either.
+The React components and hooks of AI Connect: the connect window, a chat with your site's tools, and the interface modules (side panel, popup, inline chat, search bar, full page). Each visitor answers with their own AI account through the AI Wallet browser extension or the TensorPass app for iPhone and iPad (https://apps.apple.com/app/tensorpass/id6840627315), or signs in with OpenRouter or the TensorPass plan without either. On a site that passes its site key, the modules answer a visitor signed in to nothing with 3 free answers in 24 hours, then invite them to sign in ([free answers](https://github.com/tensorpass/aiconnect#free-answers-need-the-site-key)).
 
 ```bash
 npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 ```
 
+Every site needs its TensorPass site key, which turns on the free answers, Sign in with TensorPass, the listing in Explore and the TensorPass connector for Claude and ChatGPT. `npx @tensorpass/aiconnect site-key <domain>` creates it ([the site key](https://github.com/tensorpass/aiconnect#the-site-key)). A page whose client has no key writes a warning to the browser's console.
+
 ```tsx
+import { AiConnect } from '@tensorpass/aiconnect';
 import { AiConnectProvider, AiChatPanel } from '@tensorpass/aiconnect-react';
 import '@tensorpass/aiconnect-react/styles.css';
 
-<AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+const client = new AiConnect({ siteKey: 'tpk_...' });
+
+<AiConnectProvider client={client}>
+  <AiChatPanel mcp="/api/mcp" system="You answer questions about this site." credit />
+</AiConnectProvider>
 ```
 
 `credit` draws the TensorPass mark and the line "AI features powered by TensorPass" under the question box, in the page's language, and leaves it out inside the TensorPass app's own browser (`client.walletHost` is `'app'`); a page in Chrome on Android that the app answers over the local connection (`'local'`) keeps it. `footer` adds your own line beside it.

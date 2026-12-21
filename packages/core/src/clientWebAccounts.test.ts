@@ -57,10 +57,22 @@ test('without the wallet, a web account signed in on an earlier visit connects t
   assert.equal(stored.has(WEB_ACCOUNT_KEY), false);
 });
 
-test('with neither the wallet nor a web account, a site key offers TensorPass before OpenRouter', async () => {
+test('with neither the wallet nor a web account, a site key offers the free answers and TensorPass first',
+  async () => {
+    pageWithoutWallet(new Map());
+    const client = new AiConnect({ siteKey: 'tpk_site' });
+    const state = await settled(client);
+    assert.equal(state.status, 'noWallet');
+    assert.equal(state.status === 'noWallet' && state.free?.session?.model, 'free');
+    assert.deepEqual(client.webAccounts, ['tensorpass', 'openrouter']);
+  });
+
+test('a site key with freeAnswers false offers TensorPass first and no free answers', async () => {
   pageWithoutWallet(new Map());
-  const client = new AiConnect({ siteKey: 'tpk_site' });
-  assert.deepEqual(await settled(client), { status: 'noWallet' });
+  const client = new AiConnect({ siteKey: 'tpk_site', freeAnswers: false });
+  const state = await settled(client);
+  assert.equal(state.status, 'noWallet');
+  assert.equal(state.status === 'noWallet' && state.free, undefined);
   assert.deepEqual(client.webAccounts, ['tensorpass', 'openrouter']);
 });
 
@@ -70,18 +82,21 @@ test('an expired window mark does not trap AiConnect on an unrelated ?code= URL'
   location.href = 'https://shop.example/?code=PROMO20';
   markWindow({ state: 'stale-state', account: 'openrouter' }, Date.now() - SIGN_IN_WAIT_MS - 1);
   const client = new AiConnect({ siteKey: 'tpk_site' });
-  assert.deepEqual(await settled(client), { status: 'noWallet' });
+  assert.equal((await settled(client)).status, 'noWallet');
   assert.equal(stored.has('aiconnect:sign-in-window'), false);
 });
 
 // A wallet whose status check and approval each wait until the test answers them, as when the visitor clicks
 // Connect while the page still checks the wallet's status.
 function slowWallet() {
-  const answers: Partial<Record<'status' | 'connect', (link: WalletLink) => void>> = {};
+  const answers: Partial<Record<'status' | 'connect' | 'link', (link: WalletLink) => void>> = {};
   const wallet: WalletProvider = {
     isAIWallet: true,
     host: 'extension',
-    onLink: () => () => undefined,
+    onLink: (listener) => {
+      answers.link = listener;
+      return () => { delete answers.link; };
+    },
     request: (method) => {
       if (method === 'status' || method === 'connect') {
         return new Promise<WalletLink>((resolve) => {
@@ -112,6 +127,20 @@ async function connectingDuringCheck() {
 
 afterEach(() => {
   delete (globalThis as Record<string, unknown>).aiwallet;
+});
+
+test('a link notice revoking approval during the status check keeps the site disconnected', async () => {
+  pageWithoutWallet(new Map());
+  const answers = slowWallet();
+  const client = new AiConnect();
+  await tick();
+  assert.ok(answers.link);
+  assert.ok(answers.status);
+  answers.link({ connected: false });
+  assert.equal(client.state.status, 'disconnected');
+  answers.status(APPROVED);
+  await tick();
+  assert.equal(client.state.status, 'disconnected');
 });
 
 test('a status check that ends during the approval leaves the connect to finish', async () => {
@@ -168,4 +197,46 @@ test('a wallet\'s link that takes tool images says so in the state', async () =>
   answers.connect?.({ ...APPROVED, reads: { image: true, pdf: true }, toolImages: true });
   await connecting;
   assert.equal(client.state.status === 'connected' && client.state.toolImages, true);
+});
+
+test('settledState waits when a sign in begins while readsSettled is still in flight', async (t) => {
+  const stored = new Map([[WEB_ACCOUNT_KEY, JSON.stringify({ account: 'openrouter', key: 'sk-or-1' })]]);
+  pageWithoutWallet(stored);
+  Object.assign(window, { open: () => ({ close: () => {}, closed: false, location: { href: '' } }) });
+  let releaseModels!: () => void;
+  const modelsGate = new Promise<void>((resolve) => {
+    releaseModels = resolve;
+  });
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    if (String(input).includes('openrouter.ai/api/v1/models')) {
+      await modelsGate;
+      return new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response('{}', { status: 200 });
+  }) as typeof fetch;
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
+
+  const client = new AiConnect({ siteKey: 'tpk_site', openRouterModel: 'vendor/model' });
+  const initial = await settled(client);
+  assert.equal(initial.status, 'connected');
+
+  const waiting = client.settledState();
+  void client.signIn('tensorpass');
+  assert.equal(client.state.status, 'signingIn');
+  releaseModels();
+
+  const pending = await Promise.race([
+    waiting,
+    new Promise<'pending'>((resolve) => setTimeout(() => resolve('pending'), 50)),
+  ]);
+  assert.equal(pending, 'pending');
+
+  client.cancelSignIn();
+  assert.equal((await waiting).status, 'connected');
 });

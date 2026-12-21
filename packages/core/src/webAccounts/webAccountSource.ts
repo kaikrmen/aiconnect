@@ -2,12 +2,15 @@
 // site gave its site key, and OpenRouter, offered to every site. The source runs the sign in in a popup or,
 // where the browser blocks it, in the page itself, keeps the credential in the site's storage, and answers
 // the state the client shows while no wallet is found: signing in, connected with the account, or the
-// wallet missing with the last sign in that failed, or with the key the last sign out left working. A connected
+// wallet missing with the last sign in that failed, or with the key the last sign out left working, and on a site with
+// a site key, TensorPass's free answers (freeAnswers/freeAnswers.ts). It keeps the visitor's pick between the signed in
+// account and the wallet too, which the client reads once both can answer (client.ts). A connected
 // account whose provider says what its model reads, OpenRouter, is asked once, and the state carries the answer
 // from then on, so the page sends images and PDFs only to a model that reads them.
 
 import type { ActiveWebKey, ConnectionState, WebSignInFailure } from '../connectionState.ts';
 import type { ProviderSession, ReadableParts } from '../types.ts';
+import { FreeAnswers } from '../freeAnswers/freeAnswers.ts';
 import { challengeFor, randomToken } from './pkce.ts';
 import type { HttpFetch } from './openAiCompatibleSession.ts';
 import { openRouterAccount, OPENROUTER_DEFAULT_MODEL } from './openRouterAccount.ts';
@@ -20,12 +23,17 @@ import { PLAN_GATEWAY, tensorPassAccount } from './tensorPassAccount.ts';
 import type { PlanLevel } from './tensorPassAccount.ts';
 import type { PlanAccess } from './tensorPassPlan.ts';
 import type { WebAccount } from './webAccount.ts';
-import { WEB_ACCOUNT_KEY, WebAccountStore } from './webAccountStore.ts';
+import { WEB_ACCOUNT_KEY, WEB_CHOICE_KEY, WebAccountStore } from './webAccountStore.ts';
 import type { WebAccountId, WebCredential } from './webAccountStore.ts';
 
 export interface WebAccountOptions {
-  // The site's public key from TensorPass, which offers the TensorPass plan's sign in.
+  // The site's public key from TensorPass, which offers the TensorPass plan's sign in and TensorPass's free answers.
   siteKey?: string;
+  // Whether TensorPass's free answers answer a visitor signed in to nothing, on a site with a site key: true unless
+  // false. False keeps everything else the key gives, the sign in, Explore and the connector. An admin panel or a
+  // back office passes false, since its questions and its tools' results carry the site's own data, which would
+  // otherwise go to the free answers' providers, some of which may use the questions to train their models.
+  freeAnswers?: boolean;
   // The Solana or Bitcoin address of the developer who built the site's integration, which earns them a share
   // of the plan payments of the subscribers the site brings. TensorPass's gateway checks the address.
   devId?: string;
@@ -91,14 +99,18 @@ export class WebAccountSource {
   private readonly onChange: () => void;
   private readonly store: WebAccountStore;
   private readonly signInCallback?: string;
+  // TensorPass's free answers, on a site that set its site key and did not turn them off.
+  private readonly free: FreeAnswers | null;
 
   constructor({ options, onChange, store = new WebAccountStore(), fetch: fetchImpl }: WebAccountSourceDeps) {
     this.onChange = onChange;
     this.store = store;
     this.accounts = accountsOf(options, fetchImpl);
     this.signInCallback = options.signInCallback;
+    this.free = options.siteKey && options.freeAnswers !== false ? new FreeAnswers({
+      gateway: options.planGateway ?? PLAN_GATEWAY, siteKey: options.siteKey, onChange, fetch: fetchImpl }) : null;
     globalThis.addEventListener?.('storage', (event: StorageEvent) => {
-      if (event.key === WEB_ACCOUNT_KEY) {
+      if (event.key === WEB_ACCOUNT_KEY || event.key === WEB_CHOICE_KEY) {
         this.onChange();
       }
     });
@@ -116,15 +128,31 @@ export class WebAccountSource {
     const held = this.store.read();
     const account = held ? this.accounts.get(held.account) : undefined;
     if (!account) {
+      const free = this.free?.state();
       return {
         status: 'noWallet',
         ...(this.failure ? { signInFailure: this.failure } : {}),
         ...(this.activeKey ? { activeKey: this.activeKey } : {}),
+        ...(free ? { free } : {}),
       };
     }
     const reads = this.readsOf(account);
     return { status: 'connected', providerName: account.name, model: account.model, session: this.sessionOf(account),
       account: account.id, ...(reads ? { reads } : {}), ...(account.toolImages ? { toolImages: true } : {}) };
+  }
+
+  // Whether the visitor picked the signed in web account over the wallet for this site (client.ts).
+  chosen(): boolean {
+    return this.store.chosen();
+  }
+
+  // Keeps the visitor's pick for this site, the web account only while one is signed in.
+  choose(web: boolean): void {
+    const next = web && this.store.read() !== null;
+    if (next !== this.store.chosen()) {
+      this.store.choose(next);
+      this.onChange();
+    }
   }
 
   // A page loaded as a sign in's callback: a popup hands the answer to its opener and closes, and a page

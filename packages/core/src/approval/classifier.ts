@@ -9,6 +9,7 @@ import { textOf } from '../chatContent.ts';
 import type {
   ChatMessage, ChatRequest, ProviderSession, ResponseFormat, ToolAnnotations, ToolCall, ToolDefinition,
 } from '../types.ts';
+import { untilStopped } from '../untilStopped.ts';
 import { CONFIRMED_ACTIONS } from './confirmedActions.ts';
 
 export interface ClassifierInput {
@@ -60,6 +61,19 @@ const CLASSIFIER_SYSTEM = [
   ].join(' '),
 ].join('\n');
 
+// The calls the model asked for before `call`. The call sits in the latest answer that holds its id, since a provider
+// may number its calls `call_0` in every answer, at the first call with that id, since the loop refuses a repeated id
+// before the gate. A call the messages do not hold comes after all of them.
+function callsBefore(messages: ChatMessage[], call: ToolCall): ToolCall[] {
+  const answers = messages.flatMap((message) => (message.role === 'assistant' ? [message.toolCalls ?? []] : []));
+  const latest = answers.findLastIndex((calls) => calls.some((each) => each.id === call.id));
+  if (latest === -1) {
+    return answers.flat();
+  }
+  const own = answers[latest];
+  return [...answers.slice(0, latest).flat(), ...own.slice(0, own.findIndex((each) => each.id === call.id))];
+}
+
 // The visitor's messages and the earlier calls that were not read only, from the conversation the model reads.
 export function classifierInput(
   messages: ChatMessage[], tools: ToolDefinition[], call: ToolCall, tool: ToolDefinition,
@@ -69,8 +83,7 @@ export function classifierInput(
   const visitorMessages = messages.flatMap((message) => (
     message.role === 'user' && textOf(message.content).trim() ? [textOf(message.content)] : []
   ));
-  const earlierCalls = messages.flatMap((message) => (message.role === 'assistant' ? message.toolCalls ?? [] : []))
-    .filter((earlier) => earlier.id !== call.id && !readOnly.has(earlier.name))
+  const earlierCalls = callsBefore(messages, call).filter((earlier) => !readOnly.has(earlier.name))
     .map(({ name, arguments: args }) => ({ name, arguments: args }));
   const { name, title, description, annotations } = tool;
   return {
@@ -95,35 +108,39 @@ export function classifierRequest(input: ClassifierInput, signal?: AbortSignal):
   };
 }
 
-// The verdict in the model's answer, or null when it does not read as one. A model that wraps its JSON in a code
-// fence or a sentence still gives its object.
+// One fenced code block that is the whole answer, with or without the `json` label, and the text inside it.
+const FENCED = /^```(?:json)?[ \t]*\n([\s\S]*?)\n?```$/i;
+
+// The verdict in the model's answer, or null when it does not read as one. The answer is read fail closed: its whole
+// trimmed text, or the one fenced code block that is all of it, parses to one object with a boolean `allow` and a text
+// `reason`. Anything else is no verdict, which blocks: prose around the object, as in a sentence that quotes what an
+// allowed verdict would read, an array, two objects, or a field of another type.
 export function readVerdict(text: string): ClassifierVerdict | null {
-  const start = text.indexOf('{');
-  const end = text.lastIndexOf('}');
-  if (start < 0 || end < start) {
-    return null;
-  }
+  const answer = text.trim();
+  const json = FENCED.exec(answer)?.[1] ?? answer;
+  let value: unknown;
   try {
-    const value: unknown = JSON.parse(text.slice(start, end + 1));
-    if (typeof value !== 'object' || value === null) {
-      return null;
-    }
-    const { allow, reason } = value as Record<string, unknown>;
-    return typeof allow === 'boolean' && typeof reason === 'string' ? { allow, reason: reason.trim() } : null;
+    value = JSON.parse(json);
   } catch {
     return null;
   }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const { allow, reason } = value as Record<string, unknown>;
+  return typeof allow === 'boolean' && typeof reason === 'string' ? { allow, reason: reason.trim() } : null;
 }
 
 // The reason a block shows when the classifier gave none it could read.
 export const NO_VERDICT = 'The safety check gave no verdict, so the action did not run.';
 
-// Asks the visitor's model for its verdict. A stopped conversation ends here; any other failure is a block.
+// Asks the visitor's model for its verdict. A stopped conversation ends here at once, even with a session that keeps
+// answering after Stop, so a verdict given since settles nothing; any other failure is a block.
 export async function classifyCall(
   session: ProviderSession, input: ClassifierInput, signal?: AbortSignal,
 ): Promise<ClassifierVerdict> {
   try {
-    const response = await session.chat(classifierRequest(input, signal));
+    const response = await untilStopped(session.chat(classifierRequest(input, signal)), signal);
     const verdict = readVerdict(response.message.content);
     if (!verdict) {
       return { allow: false, reason: NO_VERDICT };

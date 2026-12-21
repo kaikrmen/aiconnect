@@ -10,8 +10,10 @@
 // in the site's own interface) keeps a popup and an inline chat of one page apart. The instructions keep two chats of
 // one variant apart, such as a shop's assistant and its returns desk, and a site whose chat on the next page has the
 // same instructions finds the same conversation there. The record names the AI account that answered it, and a page
-// connected through another account forgets it (`belongsTo`). Two chats of one page under one key would each write
-// over the other's conversation, so the second one keeps none and is reported in the console (`claimConversation`).
+// connected through another account forgets it (`belongsTo`). A conversation TensorPass's free answers answered is
+// marked `free`, since `answeringState` names them as the TensorPass account. Two chats of one page under one key
+// would each write over the other's conversation, so the second one keeps none and is reported in the console
+// (`claimConversation`).
 //
 // It keeps what the conversation needs to go on, in a size that leaves the tab's storage to the rest of the page,
 // whose web account sign in waits in the same storage. Each turn is kept with its exchange, the messages it added to
@@ -20,7 +22,8 @@
 // empty one. The files the visitor attached and the images the tools returned give way to notes, since one photo
 // would fill the storage; their chips keep their name and size. A turn that failed stays out, and an answer still
 // streaming when the page left is kept as stopped. A call the page left before its result came reads back with the
-// interrupted result (interruptedCalls.ts). Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
+// interrupted result (interruptedCalls.ts), unless the chat's tool source can resume it: the calls of the last answer
+// then read back waiting for their result. Past `SAVED_CONVERSATION_LIMIT` characters the oldest turns give way with
 // their exchanges. A conversation that does not read back, or that another version of this format wrote, is dropped.
 
 import { toolResultsForModel } from '@tensorpass/aiconnect';
@@ -46,6 +49,8 @@ export interface SavedConversation {
   // The web account that answered the conversation, or null for the wallet. A page connected to another one
   // forgets the conversation in place of sending it to that account.
   account: WebAccountId | null;
+  // True when TensorPass's free answers answered it, which `account` names as the TensorPass account.
+  free?: boolean;
 }
 
 interface StoredConversation extends SavedConversation {
@@ -153,8 +158,8 @@ function joined(head: Omit<StoredConversation, 'turns' | 'exchanges'>, turns: st
 // message is serialized once, and none past the first turn that does not fit, so a long conversation costs the size
 // it keeps. Null when the record does not fit even empty of them.
 export function storedText(conversation: SavedConversation, limit = SAVED_CONVERSATION_LIMIT): string | null {
-  const { turns, exchanges, open, account } = conversation;
-  const head = { format: CONVERSATION_FORMAT, account, open };
+  const { turns, exchanges, open, account, free } = conversation;
+  const head = { format: CONVERSATION_FORMAT, account, open, ...(free === true && { free }) };
   const base = joined(head, [], []).length;
   const keptTurns = new JoinedList();
   const keptExchanges = new JoinedList();
@@ -210,8 +215,10 @@ function isStored(value: unknown): value is StoredConversation {
 }
 
 // The conversation kept under `key`, or null. One that does not read back is forgotten. A call kept without its result
-// reads back with the interrupted result, so the model checks before doing it again.
-export function readConversation(key: string, storage: Storage | null = tabStorage()): SavedConversation | null {
+// reads back with the interrupted result, so the model checks before doing it again, except the calls of the last
+// answer when `leavesWaiting` says the chat's tool source can resume them.
+export function readConversation(key: string, storage: Storage | null = tabStorage(),
+  leavesWaiting = false): SavedConversation | null {
   const text = attempt(() => storage?.getItem(key) ?? null);
   if (!text) {
     return null;
@@ -221,14 +228,19 @@ export function readConversation(key: string, storage: Storage | null = tabStora
     forgetSaved(key, storage);
     return null;
   }
-  const { turns, exchanges, open, account } = stored;
-  return { turns, exchanges: exchanges.map(withInterruptedResults), open, account };
+  const { turns, exchanges, open, account, free } = stored;
+  const last = exchanges.length - 1;
+  const completed = exchanges.map(
+    (exchange, index) => withInterruptedResults(exchange, leavesWaiting && index === last),
+  );
+  return { turns, exchanges: completed, open, account, ...(free === true && { free }) };
 }
 
-// Whether the conversation may go on with `account` answering: the account that answered it, or any account for a
-// conversation with no turn yet.
-export function belongsTo(saved: SavedConversation, account: WebAccountId | null): boolean {
-  return saved.account === account || saved.turns.length === 0;
+// Whether a later page may go on with the conversation when `account` answers it, or the free answers when `free`:
+// the one that answered it, or any for a conversation with no turn yet. No account's conversation goes on with the
+// free answers, whose providers may train on what they read.
+export function belongsTo(saved: SavedConversation, account: WebAccountId | null, free = false): boolean {
+  return saved.turns.length === 0 || (saved.account === account && (saved.free === true) === free);
 }
 
 // Keeps the conversation under `key`. An empty conversation of a closed module leaves nothing behind. A storage that

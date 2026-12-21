@@ -48,10 +48,12 @@ function isUtf8(label: string): boolean {
   }
 }
 
-// A media type in lower case, without its parameters when its charset, if any, is UTF-8.
+// A media type in lower case, without its parameters when its charset, if any, is UTF-8. A parameter
+// allows whitespace around its `=`, so `charset = iso-8859-1` declares its charset as `charset=iso-8859-1` does.
 function readableType(mediaType: string): string {
   const [type, ...parameters] = mediaType.toLowerCase().split(';').map((part) => part.trim());
-  const charset = parameters.find((parameter) => parameter.startsWith('charset='))?.slice('charset='.length);
+  const charset = parameters.find((parameter) => /^charset\s*=/.test(parameter))
+    ?.replace(/^charset\s*=\s*/, '');
   return charset === undefined || isUtf8(charset.replaceAll('"', '')) ? type : mediaType.toLowerCase();
 }
 

@@ -10,6 +10,7 @@ import { fieldDirection } from './fieldDirection.ts';
 import { isImeKey } from './inputMethod.ts';
 import { ModuleField } from './useFocusHandoff.ts';
 import { AccountBadge } from './parts/AccountBadge.tsx';
+import { AccountMenu } from './parts/AccountMenu.tsx';
 import { StopButton } from './parts/Composer.tsx';
 import { DictationBar } from './parts/dictation/DictationBar.tsx';
 import { MicButton, useVoiceAvailable } from './parts/dictation/MicButton.tsx';
@@ -32,7 +33,7 @@ import type { AiModuleProps } from './types.ts';
 export type AiSearchProps = Omit<AiModuleProps, 'title' | 'intro'>;
 
 // The answer's card: the answer, or the connection step while the question waits for it, then the
-// account that answers once the visitor's AI is connected.
+// account that answers once the visitor's AI is connected, with the account menu, which opens upward.
 function SearchResult(view: TurnView & { chat: ModuleChat }) {
   const { chat } = view;
   const { state } = useAiConnect();
@@ -50,7 +51,7 @@ function SearchResult(view: TurnView & { chat: ModuleChat }) {
       {offersPlans ? <PlanOffer onActive={chat.retry} /> : null}
       {chat.error && !offersPlans ? <AnswerError error={chat.error} onRetry={chat.retry} /> : null}
       {state.status === 'connected' ? (
-        <footer className="aic-search-foot"><AccountBadge live={chat.busy} /></footer>
+        <footer className="aic-search-foot"><AccountBadge live={chat.busy} /><AccountMenu placement="above" /></footer>
       ) : null}
     </div>
   );

@@ -328,6 +328,9 @@ test('a conversation goes on with the account that answered it, and an empty one
   assert.equal(belongsTo(conversation, null), false, 'the wallet');
   assert.equal(belongsTo({ ...conversation, account: null }, null), true);
   assert.equal(belongsTo({ turns: [], exchanges: [], open: true, account: 'openrouter' }, 'tensorpass'), true);
+  assert.equal(belongsTo(conversation, 'openrouter', true), false, 'an account\'s never goes on with the free answers');
+  assert.equal(belongsTo({ ...conversation, account: 'tensorpass', free: true }, 'tensorpass'), false,
+    'the free answers\' is not the TensorPass account\'s');
 });
 
 test('a stopped turn whose order ran before the stop takes its exchange, and goes with it past the limit', () => {
@@ -366,3 +369,26 @@ test('a turn left while its order ran takes the exchange that holds its call, re
     assert.deepEqual(readConversation(SHOP, storage), { ...conversation, exchanges: [exchange('First?', 'One.'),
       [...asked, { role: 'tool', toolCallId: 'o1', name: 'place_order', content: INTERRUPTED_RESULT }]] });
   });
+
+test('the calls of the last answer read back waiting when the chat can resume them, and interrupted otherwise', () => {
+  const storage = mapStorage();
+  const key = conversationKey({ variant: 'hook', system: 'Reports' });
+  const earlier = { id: 'r0', name: 'report', arguments: {} };
+  const waiting = { id: 'r1', name: 'report', arguments: {} };
+  writeConversation(key, {
+    turns: [
+      { question: 'Last year?', answer: '', tools: [], stopped: true },
+      { question: 'This year?', answer: '', tools: [], stopped: true },
+    ],
+    exchanges: [
+      [{ role: 'user', content: 'Last year?' }, { role: 'assistant', content: '', toolCalls: [earlier] }],
+      [{ role: 'user', content: 'This year?' }, { role: 'assistant', content: '', toolCalls: [waiting] }],
+    ],
+    open: false,
+    account: null,
+  }, storage);
+  const results = (read: SavedConversation | null) => read!.exchanges.flat()
+    .flatMap((message) => (message.role === 'tool' ? [[message.toolCallId, message.content]] : []));
+  assert.deepEqual(results(readConversation(key, storage, true)), [['r0', INTERRUPTED_RESULT]]);
+  assert.deepEqual(results(readConversation(key, storage)), [['r0', INTERRUPTED_RESULT], ['r1', INTERRUPTED_RESULT]]);
+});

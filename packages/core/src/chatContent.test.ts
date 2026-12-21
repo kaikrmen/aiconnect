@@ -49,4 +49,11 @@ test('a text file in a charset other than UTF-8 is no text file, where decoding 
   assert.equal(fileText({ type: 'file', name: 'menu.txt', url }), null);
   assert.equal(isTextFile('text/plain; charset=iso-8859-1'), false);
   assert.equal(isTextFile('text/csv; charset=windows-1252'), false);
+  // A space before the `=` declares the same charset, as a media type parameter allows it there.
+  assert.equal(isTextFile('text/plain; charset = iso-8859-1'), false);
+  assert.equal(isTextFile('text/plain; charset =iso-8859-1'), false);
+  assert.equal(fileText({
+    type: 'file', name: 'menu.txt', url: `data:text/plain; charset = iso-8859-1;base64,${latin1}`,
+  }), null);
+  assert.equal(isTextFile('text/plain; charset = utf-8'), true);
 });

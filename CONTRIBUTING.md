@@ -4,14 +4,14 @@
 
 A pull request from someone outside the maintainers goes through these steps before it is merged or closed.
 
-1. Two people other than its author approve its latest commit with a GitHub review and the "Approve" button. Anyone may review, including friends, and a reviewer may ask a coding agent to study the change with them.
+1. Two people other than its author review its latest commit, each with a GitHub review submitted with the "Approve" button or with a comment on the pull request that starts with the heading of their review. Anyone may review, including friends, and a reviewer may ask a coding agent to study the change with them.
 2. One of the two writes the technical review: they ran the tests, looked for regressions and say what they tested.
 3. The other writes the direction review: they say why merging the pull request matters for where the SDK and the apps are going, name the rule of the [direction of the project](#direction-of-the-project) it follows and give their arguments. One person cannot write both reviews.
-4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier approvals stale, so the two reviewers approve the new commit again. The check `Peer review` adds the label `peer-approved` once the two approvals are on the latest commit.
-5. A maintainer then reviews the pull request and decides. A pull request without the two approvals on its latest commit is not considered.
+4. Both reviews follow the [review template](.github/REVIEW_TEMPLATE.md). A new commit makes the earlier reviews stale, so the two reviewers review the new commit again. A comment counts for the latest commit pushed before it was posted. The check `Peer review` adds the label `peer-approved` once the two reviews are on the latest commit. It reads a comment as soon as it is posted and a GitHub review within about 15 minutes.
+5. A maintainer then reviews the pull request and decides. A pull request without the two reviews on its latest commit is not considered.
 6. A bug report or a guard report that no pull request has named three hours after it was opened gets one comment inviting a pull request that fixes it, with this rule. A feature request gets none, since it waits for a maintainer's decision, and neither does an issue about AI Wallet, whose code is not public.
 
-The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their approvals do not count toward the two.
+The maintainers are the people who hold the repository: its owner, the members of the TensorPass organization and its collaborators. Their pull requests skip the two peer reviews, and their reviews do not count toward the two.
 
 ## Direction of the project
 
@@ -28,6 +28,10 @@ The direction review says why merging the pull request matters for the project, 
 
 AI Connect is the SDK of TensorPass (https://tensorpass.app). The rest of this page tells you how to set the repository up, where each part lives, which rules the code follows and how a pull request is checked.
 
+## Updates from Ilan
+
+Ilan posts personal updates for everyone who contributes here in [Updates from Ilan](https://github.com/tensorpass/aiconnect/discussions/742). Click Subscribe on that page to get each one. Only the maintainers comment there, so each notification from that discussion is an update. To answer one, open a discussion in the General category with a link to the update.
+
 ## What you can contribute to
 
 The Apache License 2.0 in `LICENSE` covers the whole repository: `packages/`, `apps/demo` and `integrations/wordpress`. Pull requests are welcome there.
@@ -37,6 +41,26 @@ The docs at https://tensorpass.app/docs live with the website, which is not in t
 AI Wallet, the extension, is proprietary software in its own repository. A change to the SDK that the wallet depends on is tested against the wallet by the maintainers.
 
 The connectors, the AI providers the wallet holds, are part of the wallet's code, so this repository has none. To propose a provider, use the form at https://tensorpass.app/connectors/propose: the team reads the provider's documentation, answers within one working day and writes the connector.
+
+## Pick an issue
+
+The roadmap board at https://github.com/orgs/tensorpass/projects/1 lists the work open to contributors. Its column Ready holds the issues you can start now, Blocked the steps that wait for an earlier step, and Ideas the proposals that wait for a maintainer's decision.
+
+The labels say what an issue needs:
+
+1. `good first issue`: a small change in one place, to start in the repository.
+2. `help wanted`: the maintainers welcome a pull request for it.
+3. `accepted`: a maintainer accepted the feature, so it can be built.
+4. `roadmap`: a step of a roadmap issue, built exactly as that issue describes, as rule 6 of the [direction of the project](#direction-of-the-project) says.
+
+Claim the issue before you build it, and build on the work already there:
+
+1. Look at the issue's assignees and at the pull requests its Development box lists. When an open pull request answers the issue, build on it: review it, suggest changes in your review, or open a pull request to its branch.
+2. When nobody holds the issue, comment `/claim` on it. The issue is assigned to you for 7 days, and one person holds 2 issues at most. Open a pull request that links the issue with `Fixes #number` within those 7 days; a draft pull request counts. With no pull request after 7 days, the claim is released for the next person. A comment `/unclaim` gives the issue back sooner.
+3. A feature request can be claimed once it carries the label `accepted`. An issue about AI Wallet cannot be claimed, since the wallet's code is not public.
+4. A pull request for an issue that an earlier open pull request of someone else answers, or that someone else holds, gets the label `duplicate` and a comment that points to the earlier work. It is closed unless its description links the earlier pull request and says what it does better.
+
+The check `Issue claims` answers each `/claim` within a minute and applies points 2 and 4 every 30 minutes.
 
 ## Set up
 
@@ -124,7 +148,7 @@ An issue about a guard is filed with the Guard report form, whose fields are all
 ## Send a pull request
 
 1. Link the issue the pull request answers. A change of behaviour or a new feature needs an issue a maintainer accepted first. A typo, a broken link or a test that only adds coverage needs no issue.
-2. Check that no open pull request answers the same issue. When one does, review it or comment there. The first complete pull request for an issue is the one reviewed, and a later one is closed unless it says what it does better. When the author of the issue wrote that they would send the pull request, leave it to them for 3 days.
+2. Check that no open pull request answers the same issue and that nobody else holds it, as [Pick an issue](#pick-an-issue) says. When a pull request does, build on it. The first complete pull request for an issue is the one reviewed, and a later one is closed unless it says what it does better. When the author of the issue wrote that they would send the pull request, leave it to them for 3 days.
 3. Work on a branch of your fork, with one subject per pull request.
 4. Add a test beside the file it tests that fails on main and passes with your change. Paste the line it prints on main in the pull request.
 5. Run the five commands of the table above, the way the continuous integration job runs them, and tick them in the pull request. A box you tick is a command you ran in full.
@@ -136,7 +160,7 @@ Keep 3 pull requests open at most. A fourth waits with the label `queued` until 
 
 A pull request that misses one of the eight points above gets the label `needs work` and a comment that names what is missing. It closes after 14 days without a change. A pull request for a feature nobody accepted, or one that bundles several subjects, is closed with a comment that points to the issue to open first.
 
-Once two peers approved the latest commit, as [How a pull request gets considered](#how-a-pull-request-gets-considered) says, a maintainer reviews the pull request and runs the wallet's end to end tests when the change touches the wallet protocol.
+Once two peers reviewed the latest commit, as [How a pull request gets considered](#how-a-pull-request-gets-considered) says, a maintainer reviews the pull request and runs the wallet's end to end tests when the change touches the wallet protocol.
 
 ## Licence of your contribution
 
