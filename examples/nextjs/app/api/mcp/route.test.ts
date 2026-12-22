@@ -1,6 +1,7 @@
 // The MCP route as the page's McpToolSource meets it: each POST is answered on its own with an event stream, the list
-// holds the one read only tool, a call returns the books as JSON, a page limit written as text still filters, and GET
-// and DELETE get 405.
+// holds the one read only tool, a call returns the books as JSON, a page limit written as text still filters, GET
+// and DELETE get 405, an address past its 60 requests a minute gets 429 with Retry-After, and a body over 16 KB gets
+// 413. The limiter keeps its counts for the whole file, so each of those tests sends from its own address.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -72,4 +73,56 @@ test('the McpToolSource the panel builds lists the tool and calls it through the
 test('GET and DELETE get 405', () => {
   assert.equal(GET().status, 405);
   assert.equal(DELETE().status, 405);
+});
+
+// The route's limit and body cap, as route.ts sets them.
+const LIMIT = 60;
+const MAX_BODY_BYTES = 16_384;
+
+// One POST from `address`, as the proxy reports it in X-Real-IP, with the body sent as it is.
+const postFrom = (address: string, body: string) => POST(new Request(MCP_URL, {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-real-ip': address,
+  },
+  body,
+}));
+
+const ping = () => JSON.stringify({ jsonrpc: '2.0', id: nextId++, method: 'ping' });
+
+// A ping padded with spaces after the JSON to exactly `bytes` bytes, which JSON.parse reads past.
+function pingOfSize(bytes: number): string {
+  const message = ping();
+  return message + ' '.repeat(bytes - Buffer.byteLength(message));
+}
+
+test('an address past its limit gets 429 with Retry-After and a JSON-RPC error, and another address still passes',
+  async () => {
+    for (let count = 1; count <= LIMIT; count += 1) {
+      const response = await postFrom('198.51.100.7', ping());
+      assert.equal(response.status, 200, `request ${count} of ${LIMIT} passes`);
+      await response.text();
+    }
+    const refused = await postFrom('198.51.100.7', ping());
+    assert.equal(refused.status, 429);
+    const retryAfter = Number(refused.headers.get('retry-after'));
+    assert.ok(Number.isInteger(retryAfter) && retryAfter >= 1 && retryAfter <= 60, `Retry-After is ${retryAfter}`);
+    assert.deepEqual(await refused.json(), {
+      jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Too many requests, retry later.' },
+    });
+    const other = await postFrom('198.51.100.8', ping());
+    assert.equal(other.status, 200);
+    await other.text();
+  });
+
+test('a body over 16 KB gets 413 with a JSON-RPC error, and a body of 16 KB is answered', async () => {
+  const refused = await postFrom('198.51.100.20', pingOfSize(MAX_BODY_BYTES + 1));
+  assert.equal(refused.status, 413);
+  assert.deepEqual(await refused.json(), {
+    jsonrpc: '2.0', id: null,
+    error: { code: -32000, message: `Payload Too Large: Request body must not exceed ${MAX_BODY_BYTES} bytes` },
+  });
+  const accepted = await postFrom('198.51.100.21', pingOfSize(MAX_BODY_BYTES));
+  assert.equal(accepted.status, 200);
+  assert.match(await accepted.text(), /"result":\{\}/);
 });
