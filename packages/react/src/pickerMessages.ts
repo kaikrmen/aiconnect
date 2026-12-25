@@ -162,8 +162,8 @@ const fr: PickerMessages = {
     + 'l\'abonnement d\'IA que vous payez déjà : ChatGPT, Claude, Gemini, Grok et d\'autres.',
   addToBrowser: (browser) => `Ajouter à ${browser}`,
   installButton: 'Installer AI Wallet',
-  safariAlreadyAdded: 'Déjà ajouté ? Cliquez sur AI Wallet dans la barre d\'outils de Safari et choisissez Toujours '
-    + 'autoriser sur tous les sites web.',
+  safariAlreadyAdded: 'Déjà ajouté\u00a0? Cliquez sur AI Wallet dans la barre d\'outils de Safari et choisissez '
+    + 'Toujours autoriser sur tous les sites web.',
   phone: {
     appTitle: 'Utilisez votre IA sur cet appareil',
     appText: 'L\'app TensorPass garde vos comptes d\'IA sur cet appareil et répond aux sites que vous approuvez. '

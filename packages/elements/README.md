@@ -14,7 +14,7 @@ On an admin panel or a back office, add `data-free-answers="false"` to the scrip
 
 `@0.1` loads the latest 0.1 release from jsDelivr. Pin a full version, such as `@0.1.27`, to keep one release.
 
-The `credit` attribute draws the TensorPass credit under the question box, left out inside the TensorPass app's own browser and kept in Chrome on Android when the app answers the page over the local connection; `credit='{"href": "https://example.com/ai"}'` points its link at your own page. A child with `slot="footer"` adds your own line beside it.
+The `credit` attribute draws the TensorPass credit under the question box, left out inside the TensorPass app's own browser and kept in Chrome on Android when the app answers the page over the local connection; `credit='{"href": "https://example.com/ai"}'` points its link at your own page. `credit="true"` and `attachments="true"`, which Astro writes for the attribute alone, read as the attribute alone, and `false` as no attribute. A child with `slot="footer"` adds your own line beside it.
 
 `dist/aiconnect-loader.js`, under 10 KB and about 4 KB with gzip, loads the script only when the visitor reaches for a chat. `dist/aiconnect-callback.js` is the sign in return page's script.
 

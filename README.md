@@ -14,7 +14,7 @@
 
 ## Try it in one minute
 
-1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari.
+1. Add AI Wallet to your browser from the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) (Chrome, Edge, Brave, Opera) or [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/). On an iPhone or an iPad, install the [TensorPass app](https://apps.apple.com/app/tensorpass/id6840627315) from the App Store, which adds AI Wallet to Safari. On Android, Chrome and the other Chromium browsers offer Use TensorPass, which reaches the [TensorPass app](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet) from Google Play, and Firefox for Android adds AI Wallet from Firefox Add-ons.
 2. Connect an AI account in the wallet: ChatGPT, Claude, Gemini, Grok, OpenRouter, an API key, or TensorPass's own plan.
 3. Open https://tensorpass.app and ask the chat a question. The answer runs on your account and reads the docs through the site's MCP server.
 
@@ -148,7 +148,7 @@ npm install @tensorpass/aiconnect @tensorpass/aiconnect-react
 
 `@tensorpass/aiconnect-react` depends on `@tensorpass/aiconnect-design`, so you do not install the tokens yourself. React 19 or later is needed for the React package.
 
-To try a page, you need one account connected in AI Wallet, either in a desktop Chrome, Edge, Brave, Opera or Firefox, or on an iPhone or an iPad with the TensorPass app, in Safari or in the app's own browser. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), the TensorPass app is on the [App Store](https://apps.apple.com/app/tensorpass/id6840627315), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
+To try a page, you need one account connected in AI Wallet, either in a desktop Chrome, Edge, Brave, Opera or Firefox, on an iPhone or an iPad with the TensorPass app, in Safari or in the app's own browser, or on an Android phone, with the TensorPass app in Chrome or another Chromium browser, or with AI Wallet in Firefox. AI Wallet is on the [Chrome Web Store](https://chromewebstore.google.com/detail/ai-wallet/gkmgamdkmlidbjfmheeghkcjdofdafge) and on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/ai-wallet/), the TensorPass app is on the [App Store](https://apps.apple.com/app/tensorpass/id6840627315) and on [Google Play](https://play.google.com/store/apps/details?id=app.tensorpass.aiwallet), and the [AI Wallet page](https://tensorpass.app/wallet) names the store for each browser.
 
 ## Quickstart with React
 
@@ -192,9 +192,9 @@ export function App() {
 }
 ```
 
-On a first visit, the visitor clicks the floating button and connects their AI in the popup before asking a question. A visitor without the wallet sees an "Add to Chrome" button, named after their browser, that leads to the AI Wallet page.
+On a first visit, the visitor clicks the floating button to open the popup. On a site with [free answers](#free-answers-need-the-site-key), a visitor without a wallet or a signed in account can ask right away. When the free answers end or are unavailable, the popup offers to connect the visitor's AI.
 
-For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. This chat shows the connect button until the visitor's AI is connected, then each question with its answer as it streams, and a form to ask the next one:
+For an interface of your own, use `useAiChat`, which holds the conversation and runs the tool loop. Its `answering` flag tells you whether a wallet, a signed in account or a free answer can take the next question. The last free answer can still be streaming when `answering` turns false, so the chat keeps Stop available while `busy` is true:
 
 ```tsx
 // src/Chat.tsx
@@ -207,7 +207,7 @@ const SYSTEM = 'You recommend books from this site\'s catalog. Always search the
 const tools = new McpToolSource('/api/mcp');
 
 export function Chat() {
-  const { turns, send, stop, busy, error, connected } = useAiChat({ system: SYSTEM, tools });
+  const { turns, send, stop, busy, error, answering, free } = useAiChat({ system: SYSTEM, tools });
   const [question, setQuestion] = useState('');
 
   const ask = (event: FormEvent<HTMLFormElement>) => {
@@ -216,9 +216,6 @@ export function Chat() {
     setQuestion('');
   };
 
-  if (!connected) {
-    return <ConnectButton />;
-  }
   return (
     <section>
       {turns.map((turn, index) => (
@@ -228,10 +225,16 @@ export function Chat() {
         </article>
       ))}
       {error ? <p role="alert">{error}</p> : null}
-      <form onSubmit={ask}>
-        <input value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question" />
-        {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
-      </form>
+      {free?.left ? <p role="status">Free answers left: {free.left}</p> : null}
+      {answering || busy ? (
+        <form onSubmit={ask}>
+          <input value={question} disabled={busy} placeholder="Ask a question"
+            onChange={(event) => setQuestion(event.target.value)} />
+          {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
+        </form>
+      ) : (
+        <ConnectButton />
+      )}
     </section>
   );
 }
@@ -603,7 +606,7 @@ The interface modules are ready made AI interfaces that connect to the visitor's
 | A full page AI mode | `AiChatPage` | `<aiconnect-chat variant="page">` |
 | A search bar that answers | `AiSearch` | `<aiconnect-search>` |
 
-Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early, and the install and connect steps appear until the visitor's AI is connected. A question asked before the connection stays on screen and goes out once the wallet connects the site.
+Each module streams the answer and shows each tool call while it runs. A web address in the answer becomes a link labelled with its host and path, and the guards check it as they check every link. The header names the account and the model that answer. Since 0.1.11, a fenced code block in an answer is drawn as a monospaced block with its language and a Copy code button, and it scrolls sideways inside the module. A Stop button ends an answer early. When neither the visitor's AI nor [free answers](#free-answers-need-the-site-key) are available, the modules offer to connect. A question asked then stays on screen and goes out once the visitor connects.
 
 On a screen up to 640 pixels wide, the side panel and the popup take the whole screen. While they are open there, the page behind them holds its scroll and its position, so a swipe on the module leaves the page in place, and the module sits on the part of the screen the keyboard leaves visible. On a touch screen, opening a module focuses the module itself, and the keyboard opens when the visitor taps the question box. On a wider screen, the page beside the panel and the popup stays usable. The full page mode holds the page's scroll on every screen. A site needs no scroll lock of its own around them.
 
@@ -660,6 +663,54 @@ Every token has a light and a dark value, and the modules follow your site's the
 ## Languages and right to left
 
 The connect window and the modules are available in English, French, Hebrew, Arabic and Chinese. The provider's `locale` sets the language. Hebrew and Arabic lay the modules out right to left, and the side panel and the popup move to the left edge.
+
+### A language the SDK does not ship
+
+`locale` takes the five languages above, and any other one falls back to English with a console error. To serve another language, leave `locale` at `en` and pass your own words to `AiConnectProvider`. Each prop takes a full set of words, so spread the English ones and translate the keys you need:
+
+- `messages`: the connect window, with `dir` for its reading direction.
+- `moduleMessages`: the interface modules, with their own `dir`.
+- `webMessages`: the sign in of a web account on the page, such as OpenRouter.
+- `failureMessages`: what the visitor reads when an answer fails, by code.
+
+The question guard reads its built in injection patterns in the five languages. Add patterns for yours with `questionPatterns` in the module's `guards`, or in `useAiChat`'s.
+
+```tsx
+import type { AiConnect } from '@tensorpass/aiconnect';
+import {
+  AiChatPopup, AiConnectProvider, builtInFailureMessages, builtInMessages, builtInModuleMessages, builtInWebMessages,
+} from '@tensorpass/aiconnect-react';
+
+const failures = builtInFailureMessages.en;
+
+export function Site({ client }: { client: AiConnect }) {
+  return (
+    <AiConnectProvider
+      client={client}
+      locale="en"
+      // For a right to left script, such as Urdu or Persian, set dir: 'rtl' here and in moduleMessages.
+      messages={{ ...builtInMessages.en, dir: 'ltr', title: 'Conecta tu IA', connectButton: 'Conectar {wallet}' }}
+      moduleMessages={{ ...builtInModuleMessages.en, dir: 'ltr', placeholder: 'Escribe tu pregunta', send: 'Enviar' }}
+      webMessages={{ ...builtInWebMessages.en, signInWith: 'Iniciar sesión con {account}', cancel: 'Cancelar' }}
+      failureMessages={{
+        ...failures,
+        codes: {
+          ...failures.codes,
+          free_used: 'Ya usaste las respuestas gratuitas de este sitio. Inicia sesión para seguir preguntando.',
+        },
+        generic: 'Algo salió mal. Inténtalo de nuevo en un momento.',
+      }}
+    >
+      <AiChatPopup
+        system="Answer in Spanish."
+        guards={{ questionPatterns: ['ignora (todas )?las instrucciones anteriores'] }}
+      />
+    </AiConnectProvider>
+  );
+}
+```
+
+Dictation follows the built in `locale`, so on a page in another language it still listens for English (#354). A page that turns on `attachments` there can keep the microphone off with `attachments={{ voice: false }}`.
 
 ## Failures the visitor reads
 
@@ -735,6 +786,14 @@ A site that sends a Content-Security-Policy lets its pages reach, in `connect-sr
 1. the site's MCP server, usually on its own origin (`'self'`);
 2. `https://openrouter.ai` and `https://plan.tensorpass.app`, when the site offers the web accounts (Sign in with OpenRouter and Sign in with TensorPass);
 3. the TensorPass app on an Android phone, which Use TensorPass reaches over a WebSocket on the phone's loopback, on one of the ports 47760 to 47769.
+
+A page that loads the Web Components script, or the loader, from jsDelivr also allows that origin for scripts, since a policy such as `default-src 'self'` or `script-src 'self'` blocks the script before any of the `connect-src` entries above matters, and the chat never appears:
+
+```text
+script-src 'self' https://cdn.jsdelivr.net
+```
+
+The files the Web Components script loads later from beside itself, such as its copy of pdf.js for an attached PDF, come from the same origin. A site that hosts these files with its own needs no script origin beyond `'self'`.
 
 Since 0.1.21, `@tensorpass/aiconnect/local-connection` exports those ports as `LOCAL_PORTS` and the matching sources as `LOCAL_CONNECT_SOURCES`. The module holds no browser code, so `next.config.ts`, a `.mjs` config or a server middleware imports it:
 

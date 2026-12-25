@@ -281,7 +281,7 @@ const arModules: ModuleMessages = {
   unreadPages: 'صور أو صفحات لم تُرسل إلى {account} لأنه لا يقرؤها: {count}.',
   dictate: 'إملاء',
   dictating: 'جارٍ الاستماع',
-  transcribing: 'جارٍ النسخ',
+  transcribing: 'جارٍ كتابة كلامك',
   dictationCancel: 'إلغاء',
   dictationStop: 'إنهاء',
   micDenied: 'اسمح باستخدام الميكروفون لهذا الموقع من شريط العنوان في متصفحك، ثم حاول مرة أخرى.',

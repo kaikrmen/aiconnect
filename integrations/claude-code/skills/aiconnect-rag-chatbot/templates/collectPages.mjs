@@ -224,13 +224,35 @@ async function sitemapUrls(sitemapUrl) {
   return locations;
 }
 
+// A path as a person writes it, since a sitemap percent-encodes the letters outside ASCII, in either case.
+function readablePath(path) {
+  try {
+    return decodeURI(path);
+  } catch {
+    return path;
+  }
+}
+
+// The path prefixes to leave out. A prefix without its leading slash matches no page, so the pages it was meant
+// to keep out would be indexed without a word: it stops the build instead.
+function excludedPrefixes(exclude) {
+  return exclude.map((entry) => entry.trim()).filter(Boolean).map((prefix) => {
+    if (!prefix.startsWith('/')) {
+      throw new Error(`An excluded path starts with /, such as /account. This one does not: ${prefix}. Git Bash on `
+        + 'Windows rewrites a path that starts with /, unless MSYS_NO_PATHCONV=1 is set for the command.');
+    }
+    return readablePath(prefix);
+  });
+}
+
 // Pages from the sitemap at `sitemapUrl`, fetched from `origin` (a local server while the site is built,
 // the live site after a deploy). `exclude` lists path prefixes to leave out, such as /account.
 export async function collectPages({ sitemapUrl, origin, exclude = [] }) {
+  const excluded = excludedPrefixes(exclude);
   const pages = [];
   for (const location of await sitemapUrls(sitemapUrl)) {
     const { pathname } = new URL(location);
-    if (exclude.some((prefix) => pathname.startsWith(prefix))) {
+    if (excluded.some((prefix) => readablePath(pathname).startsWith(prefix))) {
       continue;
     }
     const response = await fetch(new URL(pathname, origin));
