@@ -20,9 +20,6 @@ export const BOOKS: Book[] = [
 // the catalog's cosy, would find no book.
 export const MOODS = [...new Set(BOOKS.flatMap((book) => book.mood))].sort();
 
-// A limit above the longest book filters nothing, so the schema stops there.
-export const LONGEST_BOOK = Math.max(...BOOKS.map((book) => book.pages));
-
 // A model may write the page limit as text, such as "300", so a numeric string counts as the number it names, and
 // null counts as no limit. Any other value stays as it came, and the schema answers it with an error the model reads.
 export function pagesFromText(value: unknown): unknown {

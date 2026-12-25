@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BOOKS, LONGEST_BOOK, MOODS, pagesFromText, searchBooks } from './catalog.ts';
+import { BOOKS, MOODS, pagesFromText, searchBooks } from './catalog.ts';
 
 const titles = (books: { title: string }[]) => books.map((book) => book.title);
 
@@ -18,10 +18,9 @@ test('a search with no match gives an empty list', () => {
   assert.deepEqual(searchBooks({ mood: 'cold', maxPages: 250 }), []);
 });
 
-test('the moods are the words of the catalog, and the longest book bounds the page limit', () => {
+test('the moods are the words of the catalog', () => {
   assert.ok(MOODS.includes('cosy'));
   assert.ok(!MOODS.includes('cozy'));
-  assert.equal(LONGEST_BOOK, 496);
 });
 
 test('a numeric string counts as its number, null as no limit, and any other value stays as it came', () => {

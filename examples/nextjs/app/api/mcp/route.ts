@@ -11,7 +11,7 @@ import {
 } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { checkToolResult } from '@tensorpass/aiconnect/guards';
 import { z } from 'zod';
-import { LONGEST_BOOK, MOODS, pagesFromText, searchBooks } from '../../../lib/catalog.ts';
+import { MOODS, pagesFromText, searchBooks } from '../../../lib/catalog.ts';
 import { chatPolicy } from '../../../lib/chatPolicy.ts';
 import { createRateLimit, tooManyRequests, visitorAddress } from '../../../lib/rateLimit.mjs';
 
@@ -40,7 +40,7 @@ function bookServer(): McpServer {
       + 'arguments it lists every book. If nothing matches, the answer is [] and a relaxed filter is the next try.',
     inputSchema: {
       mood: z.enum(MOODS).optional().describe('The mood the visitor asks for. Leave it out for any mood.'),
-      maxPages: z.preprocess(pagesFromText, z.number().positive().max(LONGEST_BOOK).optional())
+      maxPages: z.preprocess(pagesFromText, z.number().positive().optional())
         .describe('The most pages a book may have. Leave it out for any length.'),
     },
     annotations: READ_ONLY,
@@ -49,8 +49,10 @@ function bookServer(): McpServer {
 }
 
 export async function POST(request: Request): Promise<Response> {
-  // X-Real-IP is the header Vercel and nginx overwrite with the visitor's address. Behind another proxy, name the
-  // header that proxy sets, since a header the visitor sends unchanged lets one visitor invent addresses.
+  // X-Real-IP is the header Vercel overwrites with the visitor's address. nginx sets it only with
+  // `proxy_set_header X-Real-IP $remote_addr;`, and under a plain `npm start` nothing sets it, so every visitor
+  // shares one count. Behind another proxy, name the header that proxy sets, since a header the visitor sends
+  // unchanged lets one visitor invent addresses.
   const allowed = rateLimit(visitorAddress(request.headers, 'x-real-ip'));
   if (!allowed.ok) {
     return tooManyRequests(allowed.retryAfterSeconds);

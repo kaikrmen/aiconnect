@@ -1,5 +1,6 @@
 // The MCP route as the page's McpToolSource meets it: each POST is answered on its own with an event stream, the list
-// holds the one read only tool, a call returns the books as JSON, a page limit written as text still filters, GET
+// holds the one read only tool, a call returns the books as JSON, a page limit written as text still filters, a limit
+// above the longest book returns every book, GET
 // and DELETE get 405, an address past its 60 requests a minute gets 429 with Retry-After, and a body over 16 KB gets
 // 413. The limiter keeps its counts for the whole file, so each of those tests sends from its own address.
 
@@ -49,6 +50,14 @@ test('a call returns the matching books as JSON, and a limit written as text sti
   assert.deepEqual(titlesOf(calm.content[0].text), ['Piranesi', 'Gilead']);
   const short = await callSearch({ maxPages: '250' });
   assert.deepEqual(titlesOf(short.content[0].text), ['Gilead']);
+});
+
+test('a limit above the longest book returns every book', async () => {
+  const all = await callSearch({});
+  const under500 = await callSearch({ maxPages: 500 });
+  assert.equal(under500.isError, false);
+  assert.equal(titlesOf(under500.content[0].text).length, 5);
+  assert.deepEqual(titlesOf(under500.content[0].text), titlesOf(all.content[0].text));
 });
 
 test('a limit that is no number is a tool error the model can read', async () => {

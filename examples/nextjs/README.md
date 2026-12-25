@@ -40,7 +40,7 @@ The server renders `BookChat` too, as Next.js renders every client component. A 
 
 1. It is served on the site's own origin, so the browser needs no CORS setup.
 2. It is stateless. Each POST gets a new `McpServer` and a new `WebStandardStreamableHTTPServerTransport` with `sessionIdGenerator: undefined`, and the transport answers it with an event stream. GET and DELETE get 405.
-3. Its one tool, `search_books`, reads published data, so it needs no login. Each visitor address gets 60 requests a minute, read from the `X-Real-IP` header that Vercel and nginx set, and the request body is capped at 16 KB. The counts live in the server's memory, which fits one process; a site that runs several copies keeps them in a shared store.
+3. Its one tool, `search_books`, reads published data, so it needs no login. Each visitor address gets 60 requests a minute, read from the `X-Real-IP` header. Vercel sets it; nginx sets it only when its config has `proxy_set_header X-Real-IP $remote_addr;`, and under a plain `npm start` nothing sets it, so every visitor shares one count of 60. The request body is capped at 16 KB. The counts live in the server's memory, which fits one process; a site that runs several copies keeps them in a shared store.
 4. The tool is registered with `server.registerTool`, a zod input schema and `annotations: { readOnlyHint: true, openWorldHint: false }`.
 5. Each result is checked with `checkToolResult` against the chat policy in `lib/chatPolicy.ts`, the same policy the panel takes as `guards`, before it leaves the server.
 
