@@ -7,6 +7,7 @@
 // conversation ends: a stopped run starts no factor check and sends no request for a second person, and withdraws a
 // request for a second person that the site answers after Stop.
 
+import { eitherSignal } from '../eitherSignal.ts';
 import { toolError } from '../toolError.ts';
 import type { ChatMessage, ProviderSession, ToolCall, ToolDefinition } from '../types.ts';
 import { untilStopped } from '../untilStopped.ts';
@@ -208,7 +209,7 @@ async function checkFactor(context: GateContext, verifyAction: NonNullable<Secon
     return { declined: undefined };
   }
   const ended = new AbortController();
-  const signal = context.signal ? AbortSignal.any([context.signal, ended.signal]) : ended.signal;
+  const signal = eitherSignal(context.signal, ended.signal);
   try {
     const token: unknown = await answerWithin(verifyAction({ ...request, signal }), remainingMs, context.signal);
     if (token === EXPIRED) {
@@ -286,10 +287,18 @@ async function askSecondPerson(context: GateContext, call: ToolCall, tool: ToolD
   return { refusal: waitingForApproval(ticket.approver) };
 }
 
-// The factor first, then the second person, who receives the visitor's token.
+// The factor first, then the second person, who receives the visitor's token. The factor left the card approved, so a
+// request for the second person that is not sent settles the card as declined, since the call did not run.
 async function verifyThenCosign(context: GateContext, call: ToolCall, tool: ToolDefinition): Promise<GateOutcome> {
   const verified = await verifyVisitor(context, call, tool);
-  return 'refusal' in verified ? verified : askSecondPerson(context, call, tool, verified.approvalToken);
+  if ('refusal' in verified) {
+    return verified;
+  }
+  const asked = await askSecondPerson(context, call, tool, verified.approvalToken);
+  if ('refusal' in asked && (asked.refusal === NO_COSIGN || asked.refusal === UNSENT_COSIGN)) {
+    context.approval.onUpdate?.(call, { status: 'declined' }, tool);
+  }
+  return asked;
 }
 
 // What the gate settles for the call: its refusal, or its run. `changesData` is the model's word that a call to a tool

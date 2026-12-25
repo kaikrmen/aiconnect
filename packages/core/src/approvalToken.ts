@@ -9,6 +9,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import type { ApprovalTokenStore } from './approvalTokenStore.ts';
 
 export { APPROVAL_TOKEN_META } from './approvalTokenMeta.ts';
+export { IDEMPOTENCY_KEY_META } from './idempotencyKeyMeta.ts';
 export { MemoryApprovalTokenStore } from './approvalTokenStore.ts';
 export type { ApprovalTokenStore, MemoryApprovalTokenStoreOptions } from './approvalTokenStore.ts';
 
@@ -234,6 +235,10 @@ export async function verifyApprovalToken(
   token: string, target: ApprovalTarget, options: ApprovalVerifierOptions,
 ): Promise<VerifiedApproval> {
   requireKey(options.key);
+  // The token comes from the call's `_meta`, which a call sent without the factor leaves without one.
+  if (typeof token !== 'string') {
+    throw refusal('malformed');
+  }
   const parts = token.split('.');
   if (parts.length !== 3 || parts[0] !== TOKEN_PREFIX) {
     throw refusal('malformed');

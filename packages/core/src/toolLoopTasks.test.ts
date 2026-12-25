@@ -1,9 +1,10 @@
 // The conversation loop and the calls an earlier run left without a result (toolLoop.ts, toolLoopCalls.ts): the loop
 // passes the model's call id on every call; a conversation whose last answer holds calls with no result asks the
 // source's `resume` for each; a call the source holds passes the approval gate, as any call does, and gets its result
-// from the source, running no tool, and a declined one has its task cancelled; a call the source holds nothing for,
-// and every call of a source without `resume`, gets the interrupted result with no card and no run; a run stopped
-// before it began asks the source for nothing.
+// from the source, running no tool, and a declined one has its task cancelled; a resumed call follows the visitor's
+// Stop in a browser without `AbortSignal.any`, such as Safari 17.0 to 17.3; a call the source holds nothing for, and
+// every call of a source without `resume`, gets the interrupted result with no card and no run; a run stopped before
+// it began asks the source for nothing.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -104,6 +105,22 @@ test('a resumed call the visitor declines has its task cancelled with a Stop and
   assert.doesNotMatch(toolResults(requests[0])[0], /Order 7 placed/);
 });
 
+// The chat always passes the visitor's signal (react chatRun.ts), so a page reloaded while a call still waits joins
+// it with the decline here; the other tests pass no signal and never reach that join.
+test('a call left without a result resumes, and follows the visitor\'s Stop, without AbortSignal.any', async (t) => {
+  const native = Object.getOwnPropertyDescriptor(AbortSignal, 'any')!;
+  Reflect.deleteProperty(AbortSignal, 'any');
+  t.after(() => Object.defineProperty(AbortSignal, 'any', native));
+  const { tools, resumed } = shop(['c1']);
+  const { approval } = cards('approve');
+  const { session } = sessionAnswering({ role: 'assistant', content: 'Order 7 is placed.' });
+  const stop = new AbortController();
+  const added = await runConversation({ session, tools, approval, messages: left, signal: stop.signal });
+  assert.deepEqual(added.map(({ role }) => role), ['tool', 'assistant']);
+  stop.abort('Stop');
+  assert.equal(resumed[0][2].signal?.reason, 'Stop');
+});
+
 test('a call the source holds nothing for gets the interrupted result, with no card and no run', async () => {
   const { tools, calls, resumed } = shop([]);
   const { approval, shown } = cards('approve');
@@ -130,4 +147,67 @@ test('a run stopped before it began asks the source to resume nothing, shows no 
     { name: 'AbortError' });
   assert.deepEqual({ resumed: resumed.length, runs: calls.length, cards: shown.length, requests: requests.length },
     { resumed: 0, runs: 0, cards: 0, requests: 0 });
+});
+
+// A source whose resumed calls never settle, and that keeps the signal of each one.
+function hanging(broken: Partial<ToolSource> = {}) {
+  const signals: AbortSignal[] = [];
+  const tools: ToolSource = {
+    listTools: async () => [ORDER],
+    callTool: async () => 'Order placed',
+    resume: (_name, _callId, options = {}) => {
+      signals.push(options.signal as AbortSignal);
+      return new Promise<string>(() => {});
+    },
+    ...broken,
+  };
+  return { tools, signals };
+}
+
+const twoLeft: ChatMessage[] = [
+  { role: 'user', content: 'Order A1 twice' },
+  { role: 'assistant', content: '', toolCalls: [CALL, { ...CALL, id: 'c2' }] },
+];
+
+// An `AbortError` would cancel the server's task, so the reason must be something else.
+function assertWaitEnded(signal: AbortSignal) {
+  assert.equal(signal.aborted, true);
+  assert.notEqual((signal.reason as Error).name, 'AbortError');
+}
+
+test('a turn whose catalog fails stops its waits without cancelling their tasks', async () => {
+  const { tools, signals } = hanging({ listTools: async () => {
+    throw new Error('catalog down');
+  } });
+  await assert.rejects(runConversation({ session: sessionAnswering().session, messages: twoLeft, tools }));
+  assert.equal(signals.length, 2);
+  signals.forEach(assertWaitEnded);
+});
+
+test('a turn whose second resume throws stops the first wait without cancelling its task', async () => {
+  const signals: AbortSignal[] = [];
+  const { tools } = hanging({ resume: (_name, callId, options = {}) => {
+    if (callId === 'c2') {
+      throw new Error('storage full');
+    }
+    signals.push(options.signal as AbortSignal);
+    return new Promise<string>(() => {});
+  } });
+  await assert.rejects(runConversation({ session: sessionAnswering().session, messages: twoLeft, tools }),
+    /storage full/);
+  signals.forEach(assertWaitEnded);
+});
+
+test('a turn whose result hook throws stops the other wait without cancelling its task', async () => {
+  const signals: AbortSignal[] = [];
+  const { tools } = hanging({ resume: (_name, callId, options = {}) => {
+    signals.push(options.signal as AbortSignal);
+    return callId === 'c1' ? Promise.resolve('Order 7 placed') : new Promise<string>(() => {});
+  } });
+  const onToolResult = () => {
+    throw new Error('hook failed');
+  };
+  await assert.rejects(runConversation({ session: sessionAnswering().session, messages: twoLeft, tools, onToolResult }),
+    /hook failed/);
+  assertWaitEnded(signals[1]);
 });

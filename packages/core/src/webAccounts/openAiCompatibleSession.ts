@@ -24,8 +24,8 @@ export interface WebSessionConfig {
   endpoint: string;
   // The credential a call carries, read for each call, or null while the store holds none of this account.
   credential: () => Promise<WebCredential | null>;
-  // A new credential after a 401, or null where the account has none to renew.
-  renew: () => Promise<WebCredential | null>;
+  // A new credential after a 401 for `refused`, or null where the account has none to renew.
+  renew: (refused: WebCredential | null) => Promise<WebCredential | null>;
   // The credential no longer opens the account: the visitor is signed out of it. The page only knows which
   // credential the provider refused, and another tab may have stored a newer one meanwhile.
   onRefused: (refused: WebCredential) => void;
@@ -55,7 +55,10 @@ function providerCodeOf(detail: ProviderError | undefined): string | undefined {
 // The message OpenRouter and the plan gateway both put in `error.message`, or the start of the body, and
 // the code of `providerCodeOf`, by which the chat tells a plan without a subscription from other refusals.
 async function refusalOf(config: WebSessionConfig, response: Response): Promise<WalletRequestError> {
-  const text = (await response.text().catch(() => '')).slice(0, 4096);
+  // The whole body is parsed: a JSON refusal cut first stops parsing, and its message and code are lost.
+  // OpenRouter's content policy 403 carries the provider's whole payload in `metadata.raw`, for which its docs
+  // give no limit (https://openrouter.ai/docs/api/reference/errors-and-debugging).
+  const text = await response.text().catch(() => '');
   let message = text.slice(0, ERROR_DETAIL_LENGTH);
   let code: string | undefined;
   try {
@@ -144,7 +147,7 @@ async function answered(call: ChatCall): Promise<Response> {
   let sent = await config.credential();
   let response = await send(call, bearerOf(sent));
   if (response.status === 401) {
-    const renewed = await config.renew();
+    const renewed = await config.renew(sent);
     if (renewed) {
       await response.body?.cancel().catch(() => undefined);
       sent = renewed;
@@ -173,8 +176,9 @@ function throwStreamError(config: WebSessionConfig, event: Record<string, unknow
 }
 
 // A stream that breaks on its own, too long or cut by the network, stopped the answer: in its middle once
-// text arrived, before it otherwise. An answer whose tool call cannot be read, cut at the token limit or with
-// arguments that are not a JSON object, ends after its start, so it stopped in its middle.
+// text arrived, before it otherwise. An answer whose tool call has arguments that are not a JSON object ends after
+// its start, so it stopped in its middle. A tool call cut at the token limit ends the answer with the reason of the
+// limit (openAiWire.ts).
 function brokenStream(config: WebSessionConfig, failure: unknown, started: boolean): WalletRequestError {
   const message = failure instanceof Error ? failure.message : String(failure);
   const code = started ? 'answer_interrupted' : 'provider_unreachable';
@@ -219,7 +223,7 @@ async function streamedAnswer({ config, request, silence }: ChatCall, response: 
       throw brokenStream(config, new Error(NO_FINISH_SIGNAL), started);
     }
     start();
-    return answer.response();
+    return answer.response(request.messages);
   } catch (failure) {
     if (silence.expired && !request.signal?.aborted) {
       throw silentProvider(config, started);

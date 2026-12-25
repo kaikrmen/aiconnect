@@ -4,7 +4,8 @@
 // button of a side panel or a full page sits where the site renders the element.
 
 import { builtInLauncherMessages, WAVE_ARCS, WAVE_STROKE_WIDTH } from '@tensorpass/aiconnect-react/launcher';
-import type { LauncherLocale, LauncherMessages } from '@tensorpass/aiconnect-react/launcher';
+import type { LauncherMessages } from '@tensorpass/aiconnect-react/launcher';
+import { spokenLanguage } from '../languageTag.ts';
 import launcherStyles from '@tensorpass/aiconnect-react/launchers.css';
 
 const HOST_STYLE = ':host{display:inline-block}:host([data-variant=popup]){display:contents}';
@@ -14,12 +15,13 @@ export interface StandIn {
   button: HTMLButtonElement;
   // Shows that the chat is on its way: the popup's ripples, or a busy launcher.
   busy(on: boolean): void;
+  // Hands the focus it holds, if any, to the chat's own button. Removing the stand-in alone would drop it.
   remove(): void;
 }
 
 function copyOf(element: HTMLElement): LauncherMessages {
   const locale = element.getAttribute('locale') ?? 'en';
-  return builtInLauncherMessages[Object.hasOwn(builtInLauncherMessages, locale) ? locale as LauncherLocale : 'en'];
+  return builtInLauncherMessages[spokenLanguage(locale, builtInLauncherMessages) ?? 'en'];
 }
 
 function labelOf(element: HTMLElement, variant: string, copy: LauncherMessages): string {
@@ -38,7 +40,7 @@ function waveMark(size: number, className: string): SVGSVGElement {
   const attributes = {
     class: className, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
     'stroke-width': WAVE_STROKE_WIDTH, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
-    'aria-hidden': 'true', focusable: 'false',
+    'aria-hidden': 'true',
   };
   for (const [name, value] of Object.entries(attributes)) {
     svg.setAttribute(name, String(value));
@@ -76,7 +78,8 @@ export function drawStandIn(element: HTMLElement, variant: string): StandIn {
   const style = document.createElement('style');
   style.textContent = `${launcherStyles}${HOST_STYLE}`;
   const button = buttonFor(element, variant);
-  host.attachShadow({ mode: 'open' }).append(style, button);
+  const shadow = host.attachShadow({ mode: 'open' });
+  shadow.append(style, button);
   element.before(host);
   return {
     button,
@@ -87,6 +90,11 @@ export function drawStandIn(element: HTMLElement, variant: string): StandIn {
         button.setAttribute('aria-busy', String(on));
       }
     },
-    remove: () => host.remove(),
+    remove() {
+      if (shadow.activeElement) {
+        element.shadowRoot?.querySelector<HTMLElement>(`.${button.className}`)?.focus({ preventScroll: true });
+      }
+      host.remove();
+    },
   };
 }

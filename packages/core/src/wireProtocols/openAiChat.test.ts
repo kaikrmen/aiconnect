@@ -115,6 +115,30 @@ test('a tool message\'s text parts reach the model a part to a line, so `42` and
   });
 });
 
+test('the text parts of a system or developer message reach the model as paragraphs, not run together', () => {
+  for (const role of ['system', 'developer']) {
+    const content = [{ type: 'text', text: 'Answer in French.' }, { type: 'text', text: 'Keep it short.' }];
+    const read = openAiChat.read({ messages: [{ role, content }, { role: 'user', content: 'Hi' }] }, URL_CHAT).request;
+    assert.deepEqual(read.messages[0], { role: 'system', content: 'Answer in French.\n\nKeep it short.' }, role);
+  }
+});
+
+test('null or omitted tool description and parameters default to empty string and empty schema', () => {
+  const tools = [
+    { type: 'function', function: { name: 'omitted' } },
+    { type: 'function', function: { name: 'null_desc', description: null } },
+    { type: 'function', function: { name: 'null_params', parameters: null } },
+    { type: 'function', function: { name: 'both_null', description: null, parameters: null } },
+  ];
+  const read = openAiChat.read({ messages: [{ role: 'user', content: 'Hi' }], tools }, URL_CHAT).request;
+  assert.deepEqual(read.tools, [
+    { name: 'omitted', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'null_desc', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'null_params', description: '', inputSchema: { type: 'object', properties: {} } },
+    { name: 'both_null', description: '', inputSchema: { type: 'object', properties: {} } },
+  ]);
+});
+
 test('a tool choice word OpenAI does not take is refused with a 400 that names it, where the wallet got it', () => {
   const read = (toolChoice: unknown) => openAiChat.read(
     { messages: [{ role: 'user', content: 'Find me a book' }], tools: TOOLS, tool_choice: toolChoice },
@@ -149,4 +173,28 @@ test('a response format other than text, json_object or json_schema is refused w
   assert.throws(() => formatOf({ type: { toString: null } }), {
     status: 400, message: 'The field response_format.type of the request is not a text',
   });
+});
+
+test('a json_schema response format without its json_schema object is refused with a 400 that names the field', () => {
+  const messages = [{ role: 'user', content: 'Hi' }];
+  const formatOf = (format: Record<string, unknown>) => (
+    openAiChat.read({ messages, response_format: { type: 'json_schema', ...format } }, URL_CHAT)
+      .request.options?.responseFormat
+  );
+  const schema = { type: 'object', properties: { city: { type: 'string' } } };
+  const refused: [Record<string, unknown>, string][] = [
+    [{}, 'response_format.json_schema'],
+    // The shape of the Responses API, whose schema sits beside the type.
+    [{ name: 'city', schema }, 'response_format.json_schema'],
+    [{ json_schema: null }, 'response_format.json_schema'],
+    [{ json_schema: 'city' }, 'response_format.json_schema'],
+    [{ json_schema: [schema] }, 'response_format.json_schema'],
+    [{ json_schema: { name: 'city', schema: 'city' } }, 'response_format.json_schema.schema'],
+  ];
+  for (const [format, field] of refused) {
+    const refusal = { status: 400, message: `The field ${field} of the request is not an object` };
+    assert.throws(() => formatOf(format), refusal, JSON.stringify(format));
+  }
+  // OpenAI's chat completions leave `schema` optional inside `json_schema`.
+  assert.deepEqual(formatOf({ json_schema: { name: 'city' } }), { type: 'json', name: 'city' });
 });
