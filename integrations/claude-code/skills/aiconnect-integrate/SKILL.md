@@ -3,7 +3,7 @@ name: aiconnect-integrate
 description: Add AI Connect to a website so its AI features run on each visitor's own AI plan (ChatGPT, Claude, Gemini and others) through the AI Wallet browser extension or the TensorPass app, or on the visitor's OpenRouter or TensorPass account without them, with no API key on the server and no inference bill. Sets up the site's public TensorPass site key, which every site needs for the free answers, Sign in with TensorPass, Explore and the connector for Claude and ChatGPT, through the account MCP server at plan.tensorpass.app. Use when adding an AI chat, an AI mode or an assistant to a React, Next.js or plain JavaScript site with AI Connect, when moving a site that already uses the OpenAI SDK, the Anthropic SDK, Google Gen AI, the Vercel AI SDK, LangChain, LlamaIndex or Mastra onto the visitor's own AI, or when the user mentions AI Connect, AI Wallet, AiConnectProvider, AiChatPanel, AiChatPopup, AiChatInline, AiChatPage, AiSearch, aiconnect-chat, useAiChat, McpToolSource or aiconnect.fetch.
 metadata:
   author: TensorPass
-  version: "0.4.22"
+  version: "0.4.23"
 ---
 
 # Add AI Connect to a site
@@ -47,7 +47,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
    - Ask the developer for the site's production domain, such as `shop.example`, if the project does not name it. Ask for the site's category in Explore, the TensorPass app's suggestions of sites, among `shopping`, `food`, `travel`, `finance`, `news`, `learning`, `productivity`, `developers`, `entertainment` and `health`, and one line on what a visitor does on the site with its AI. Call `create_site_key` with `{ "domain": "shop.example", "category": "shopping", "line": "..." }` once they approved the sign in. The tool reads the site's name and icon from its pages and says what the listing still lacks. Call `list_site_keys` first and reuse a key the account already holds for that domain.
    - Without an MCP client, run `npx @tensorpass/aiconnect site-key shop.example`. It opens TensorPass's sign in in the developer's browser and prints the address too; give it to the developer when no browser opens. The command prints the key once they approve.
    - The developer can also create the key by hand: signed in at https://plan.tensorpass.app/sites, the page Your sites creates, copies and revokes keys. Send them there when they prefer it to the agent.
-   - Whichever way the key was created, publish it on the domain. Explore lists the site only once its domain states the key. Add the line `tensorpass-key=<key>` to `public/.well-known/tensorpass-site.txt`, or to the path the framework serves as `https://<domain>/.well-known/tensorpass-site.txt`. The developer can publish the same line as a TXT record named `_tensorpass.<domain>` in place of the file. TensorPass lists nothing for a key that appears in the page alone.
+   - **Publish the key on the domain, whichever way the key was created. Do not skip this step.** Explore lists the site only once its domain states the key, and until then the key's page at https://plan.tensorpass.app/sites shows the tag Waiting for the domain. Add the line `tensorpass-key=<key>` to `public/.well-known/tensorpass-site.txt`, or to the path the framework serves as `https://<domain>/.well-known/tensorpass-site.txt`. The developer can publish the same line as a TXT record named `_tensorpass.<domain>` in place of the file. TensorPass lists nothing for a key that appears in the page alone. When you cannot change what the domain serves, as on WordPress or Shopify, give the developer the exact line and the record's name, and say in your last message that this step is theirs.
    - Write the key to the stack's env file and pass it to the client. The key starts with `tpk_` and is public, so it belongs in the browser bundle:
 
      | Stack | Env file line | Client |
@@ -137,7 +137,7 @@ Read the project's `package.json`. If it depends on `openai`, `@anthropic-ai/sdk
          {free?.left ? <p role="status">Free answers left: {free.left}</p> : null}
          {answering || busy ? (
            <form onSubmit={ask}>
-             <input value={question} disabled={busy} placeholder="Ask a question"
+             <input aria-label="Your question" value={question} disabled={busy} placeholder="Ask a question"
                onChange={(event) => setQuestion(event.target.value)} />
              {busy ? <button type="button" onClick={stop}>Stop</button> : <button type="submit">Send</button>}
            </form>
@@ -250,7 +250,7 @@ For an interface of its own, use the client directly: `client.subscribe(listener
 ## Check it works
 
 1. Start the site on `localhost` and open it in Chrome with AI Wallet and a connected account. The browser's console shows no AI Connect warning about the site key. To check the web sign ins and the free answers, open it in a browser profile without the wallet: a first question gets a free answer with the count left under it, and the connect window shows the install button, Sign in with TensorPass and Sign in with OpenRouter.
-2. Open `https://<domain>/.well-known/tensorpass-site.txt` once the site is deployed, or look up the TXT record `_tensorpass.<domain>`: it holds the line `tensorpass-key=<key>`.
+2. Open `https://<domain>/.well-known/tensorpass-site.txt` once the site is deployed, or run `dig TXT _tensorpass.<domain> +short`: it holds the line `tensorpass-key=<key>`. When the site is not deployed yet, your last message gives the developer this check with the line, the file's address and the record's name.
 3. Open the module, click Connect AI Wallet, and approve the site in the wallet's window.
 4. Ask a question: the answer streams from the account the wallet chose for the site, the module names that account, and each tool call shows a row that turns to a check once its result is back.
 5. With an AI SDK, check the browser's network panel: no request goes to the SDK's provider, and the wallet's side panel shows the site answering.

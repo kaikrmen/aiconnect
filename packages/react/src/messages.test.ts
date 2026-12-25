@@ -17,6 +17,14 @@ test('in Safari the install step tells a visitor who added the wallet how to all
   );
 });
 
+test('the waiting step says that the answer appears on this page', () => {
+  assert.match(builtInMessages.en.waitingText, /the answer appears on this page/);
+  assert.ok(builtInMessages.fr.waitingText.includes('La réponse'));
+  assert.ok(builtInMessages.he.waitingText.includes('התשובה'));
+  assert.ok(builtInMessages.ar.waitingText.includes('الإجابة'));
+  assert.ok(builtInMessages.zh.waitingText.includes('答案'));
+});
+
 test('a browser that runs the wallet everywhere once it is added shows no such line', () => {
   for (const browser of ['chrome', 'edge', 'brave', 'opera', 'firefox', 'other'] as const) {
     assert.equal(alreadyAddedLine(builtInMessages.en, browser), undefined, browser);

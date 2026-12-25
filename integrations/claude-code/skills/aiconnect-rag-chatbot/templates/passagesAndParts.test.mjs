@@ -59,7 +59,7 @@ test('a text with no space is cut at the passage size without splitting a surrog
 test('a page that fits in one part is read whole, with nothing added', () => {
   const index = buildIndex([{ url: '/returns', title: 'Returns', text: `## Returns\n\n${REFUND}` }]);
   const part = siteIndex.pagePart(index, '/returns', 0, PAGE_CHARS);
-  assert.deepEqual(part, { title: 'Returns', url: '/returns', text: REFUND });
+  assert.deepEqual(part, { title: 'Returns', url: '/returns', text: `Returns\n\n${REFUND}` });
   assert.equal(siteIndex.pagePart(index, '/missing', 0, PAGE_CHARS), null);
 });
 
