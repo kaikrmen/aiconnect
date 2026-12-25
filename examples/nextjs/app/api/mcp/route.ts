@@ -40,7 +40,7 @@ function bookServer(): McpServer {
       + 'arguments it lists every book. If nothing matches, the answer is [] and a relaxed filter is the next try.',
     inputSchema: {
       mood: z.enum(MOODS).optional().describe('The mood the visitor asks for. Leave it out for any mood.'),
-      maxPages: z.preprocess(pagesFromText, z.number().positive().optional())
+      maxPages: z.preprocess(pagesFromText, z.number().positive().max(10_000).optional())
         .describe('The most pages a book may have. Leave it out for any length.'),
     },
     annotations: READ_ONLY,
@@ -51,8 +51,8 @@ function bookServer(): McpServer {
 export async function POST(request: Request): Promise<Response> {
   // X-Real-IP is the header Vercel overwrites with the visitor's address. nginx sets it only with
   // `proxy_set_header X-Real-IP $remote_addr;`, and under a plain `npm start` nothing sets it, so every visitor
-  // shares one count. Behind another proxy, name the header that proxy sets, since a header the visitor sends
-  // unchanged lets one visitor invent addresses.
+  // who sends no such header shares one count. Behind another proxy, name the header that proxy sets, since a
+  // header the visitor sends unchanged lets one visitor invent addresses.
   const allowed = rateLimit(visitorAddress(request.headers, 'x-real-ip'));
   if (!allowed.ok) {
     return tooManyRequests(allowed.retryAfterSeconds);
